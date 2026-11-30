@@ -381,7 +381,7 @@ export const checklistOptions = (execution, width = 80) => {
     : value;
   const option = (value, section, index, title, category) => {
     const entry = item(value, section, index);
-    return { title: title(entry.text), value: `execution-${entry.id}`, category };
+    return { title: title(entry.text), value: `execution-${entry.id}`, category, ...(entry.details ? { details: entry.details } : {}) };
   };
   const options = [];
   const current = execution.current || structuredItems("remaining")[0];
@@ -396,6 +396,29 @@ export const checklistOptions = (execution, width = 80) => {
   return options.length ? [{ title: "Close", value: "close", category: "Checklist" }, ...options] : [{ title: "Checklist is empty.", value: "empty", disabled: true }];
 };
 
+export const checklistDetailsOptions = (details, width = 80) => {
+  const limit = Math.max(20, width - 12);
+  const lines = [];
+  for (const paragraph of details.split(/\r?\n/)) {
+    if (!paragraph) {
+      lines.push(" ");
+      continue;
+    }
+    let rest = paragraph;
+    while (rest.length > limit) {
+      let split = rest.lastIndexOf(" ", limit);
+      if (split < 1) split = limit;
+      lines.push(rest.slice(0, split));
+      rest = rest.slice(split).trimStart();
+    }
+    if (rest) lines.push(rest);
+  }
+  return [
+    { title: "Back", value: "back", category: "Checklist" },
+    ...lines.map((title, index) => ({ title, value: `details-${index}`, category: "Details" })),
+  ];
+};
+
 export const openChecklistDialog = (api, result) => {
   if (typeof api?.ui?.DialogSelect !== "function" || typeof api?.ui?.dialog?.replace !== "function") return false;
   const current = result?.data?.stages?.find((stage) => stage.current || stage.id === result.data.currentStage);
@@ -405,12 +428,21 @@ export const openChecklistDialog = (api, result) => {
   }
   const width = api.renderer?.width || 80;
   api.ui.dialog.setSize?.(width < 50 ? "small" : "large");
-  api.ui.dialog.replace(() => api.ui.DialogSelect({
+  const showChecklist = () => api.ui.dialog.replace(() => api.ui.DialogSelect({
     title: `Checklist · ${current.title}`,
     placeholder: "Checklist",
     options: checklistOptions(current.execution, width),
-    onSelect: (option) => { if (option.value === "close") api.ui.dialog.clear?.(); },
+    onSelect: (option) => {
+      if (option.value === "close") api.ui.dialog.clear?.();
+      else if (option.details) api.ui.dialog.replace(() => api.ui.DialogSelect({
+        title: `Checklist details · ${option.title}`,
+        placeholder: "Details",
+        options: checklistDetailsOptions(option.details, width),
+        onSelect: (detailOption) => { if (detailOption.value === "back") showChecklist(); },
+      }));
+    },
   }));
+  showChecklist();
   return true;
 };
 

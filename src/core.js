@@ -11,7 +11,7 @@ import { isDependencySatisfied } from "./stage-status.js";
 import { CandidateStore } from "./candidates.js";
 import { DeliveryStore } from "./delivery.js";
 import { doctorDelivery as runDeliveryDoctor } from "./delivery-doctor.js";
-import { applyExecutionItemPatch, applyExecutionTextPatchItems, assertExecutionSize, EXECUTION_SECTIONS, executionInputUsesItems, executionItems, executionItemsFromState, executionPatchUsesItems, executionReadModel, normalizeExecutionItemState, normalizeExecutionState } from "./stage-execution.js";
+import { applyExecutionItemPatch, applyExecutionTextPatchItems, assertExecutionSize, EXECUTION_SECTIONS, executionInputUsesItems, executionItems, executionItemsFromState, executionPatchUsesItems, executionReadModel, executionSchemaFor, normalizeExecutionItemState, normalizeExecutionState } from "./stage-execution.js";
 import { CAPABILITY_CLASSIFICATIONS, CAPABILITY_DEPTHS, CAPABILITY_PROFILES, capabilityProfileMode, capabilityRecommendations, configureCapabilityMappings, readCapabilityMappings, resetCapabilityMappings, validateCapabilityMappings } from "./capability-profiles.js";
 import { acknowledgeGitCommit, initializeGitCheckpoint } from "./git-acknowledgement.js";
 import { rollbackCommitRef } from "./git-candidates.js";
@@ -69,7 +69,7 @@ ${confirmationRequired ? "- Ask for the explicitly required confirmation and wai
 const executionInstruction = (record) => {
   if (!record) return "";
   const execution = executionReadModel(record);
-  const current = execution.current ? `\nCurrent checklist item: ${execution.current.text}` : "\nCurrent checklist item: none";
+  const current = execution.current ? `\nCurrent checklist item: ${execution.current.text}${execution.current.details ? `\nCurrent checklist details: ${execution.current.details}` : ""}` : "\nCurrent checklist item: none";
   const queued = execution.queued.length
     ? `\nQueued checklist items: ${execution.queued.map((item) => item.text).join(" | ")}`
     : "\nQueued checklist items: none";
@@ -736,7 +736,7 @@ export class WorkContext {
       const items = structured ? normalizeExecutionItemState(input, current) : executionItemsFromState(state, current);
       if (current && JSON.stringify(executionItems(current)) === JSON.stringify(items)) return this.result(executionReadModel(current), []);
       const timestamp = new Date().toISOString();
-      const record = { schema: 2, workspace, stage, revision: revision + 1, created_at: current?.created_at || timestamp, updated_at: timestamp, updated_by: actor(this.options), items };
+      const record = { schema: executionSchemaFor(items, current), workspace, stage, revision: revision + 1, created_at: current?.created_at || timestamp, updated_at: timestamp, updated_by: actor(this.options), items };
       assertExecutionSize(record);
       this.storage.writeStageExecution(workspace, stage, record);
       return this.result(executionReadModel(record), [this.storage.stageExecutionFile(workspace, stage)]);
@@ -759,7 +759,7 @@ export class WorkContext {
       const items = structured ? applyExecutionItemPatch(current || empty, patch) : applyExecutionTextPatchItems(current || empty, patch);
       if (current && JSON.stringify(executionItems(current)) === JSON.stringify(items)) return this.result(executionReadModel(current), []);
       const timestamp = new Date().toISOString();
-      const record = { schema: 2, workspace, stage, revision: revision + 1, created_at: current?.created_at || timestamp, updated_at: timestamp, updated_by: actor(this.options), items };
+      const record = { schema: executionSchemaFor(items, current), workspace, stage, revision: revision + 1, created_at: current?.created_at || timestamp, updated_at: timestamp, updated_by: actor(this.options), items };
       assertExecutionSize(record);
       this.storage.writeStageExecution(workspace, stage, record);
       return this.result(executionReadModel(record), [this.storage.stageExecutionFile(workspace, stage)]);
@@ -783,7 +783,7 @@ export class WorkContext {
       items.completed.push(currentItem);
       const nextItems = normalizeExecutionItemState(items, current);
       const timestamp = new Date().toISOString();
-      const record = { schema: 2, workspace, stage, revision: revision + 1, created_at: current.created_at, updated_at: timestamp, updated_by: actor(this.options), items: nextItems };
+      const record = { schema: executionSchemaFor(nextItems, current), workspace, stage, revision: revision + 1, created_at: current.created_at, updated_at: timestamp, updated_by: actor(this.options), items: nextItems };
       assertExecutionSize(record);
       this.storage.writeStageExecution(workspace, stage, record);
       return this.result(executionReadModel(record), [this.storage.stageExecutionFile(workspace, stage)]);

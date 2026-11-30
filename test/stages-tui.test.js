@@ -6,7 +6,7 @@ import test from "node:test";
 import { testRender } from "@opentui/solid";
 import { createSignal } from "solid-js";
 import { formatStageIds, WorkContext, readStagesSnapshot, readWorkContextSnapshot, renderDependencyTree, renderStagesPanel } from "../src/index.js";
-import tuiModule, { checklistOptions, checklistSummaryText, createStagesTuiController, dependencyTreeOptions, openChecklistDialog, openDependencyTreeDialog, renderStagesElement, resolveProjectRoot, sessionIdForSlot } from "../plugin/stages-tui.js";
+import tuiModule, { checklistDetailsOptions, checklistOptions, checklistSummaryText, createStagesTuiController, dependencyTreeOptions, openChecklistDialog, openDependencyTreeDialog, renderStagesElement, resolveProjectRoot, sessionIdForSlot } from "../plugin/stages-tui.js";
 import { withProjectRoot } from "../plugin/project-root.js";
 import realTuiLoader from "../.opencode/tui-plugins/work-context-stages.js";
 import { appendPromptCommand, buildWorkContextActionCommand, createWorkContextActionFlow, createWorkContextModalController, filterWorkspaces, insertPromptCommand, prepareWorkContextCommand, registerWorkContextModal, renderWorkContextModal, WORK_CONTEXT_ACTIONS } from "../plugin/work-context-modal.js";
@@ -650,12 +650,12 @@ test("sidebar details render a concise todo summary only for the current checkli
 
 test("checklist dialog renders current, queued, completed, blockers, and verification safely", () => {
   const execution = {
-    current: { id: "current-id", text: "Render checklist" },
-    queued: [{ id: "queued-id", text: "Add tests" }],
+    current: { id: "current-id", text: "Render checklist", details: "Keep the sidebar summary compact." },
+    queued: [{ id: "queued-id", text: "Add tests", details: "Cover the dialog interaction and promotion." }],
     items: {
       scope: [{ id: "scope-id", text: "Keep this concise" }],
       completed: [{ id: "completed-id", text: "Read snapshot" }],
-      remaining: [{ id: "current-id", text: "Render checklist" }, { id: "queued-id", text: "Add tests" }],
+      remaining: [{ id: "current-id", text: "Render checklist", details: "Keep the sidebar summary compact." }, { id: "queued-id", text: "Add tests", details: "Cover the dialog interaction and promotion." }],
       decisions: [{ id: "decision-id", text: "Use canonical state" }],
       blockers: [{ id: "blocker-id", text: "Await API" }],
       verification: [{ id: "verification-id", text: "Run tests" }],
@@ -664,6 +664,7 @@ test("checklist dialog renders current, queued, completed, blockers, and verific
   const options = checklistOptions(execution, 30);
   assert.deepEqual(options.map((option) => option.category), ["Checklist", "Current", "Queued", "Completed", "Blockers", "Verification", "Scope", "Decisions"]);
   assert.match(options[1].title, /^\[•\] Render checklist$/);
+  assert.equal(options[1].details, "Keep the sidebar summary compact.");
   assert.match(options[2].title, /^\[ \] Add tests$/);
   assert.deepEqual(options.slice(1).map((option) => option.value), ["execution-current-id", "execution-queued-id", "execution-completed-id", "execution-blocker-id", "execution-verification-id", "execution-scope-id", "execution-decision-id"]);
 
@@ -689,7 +690,23 @@ test("checklist dialog renders current, queued, completed, blockers, and verific
   };
   assert.equal(openChecklistDialog(api, { ok: true, data: { workspace: { title: "Demo" }, currentStage: "01", stages: [{ id: "01", title: "Build", current: true, execution }] } }), true);
   assert.equal(dialog.props.title, "Checklist · Build");
+  dialog.props.onSelect(dialog.props.options[1]);
+  assert.equal(dialog.props.title, "Checklist details · [•] Render checklist");
+  assert.deepEqual(dialog.props.options, [
+    { title: "Back", value: "back", category: "Checklist" },
+    { title: "Keep the sidebar summary", value: "details-0", category: "Details" },
+    { title: "compact.", value: "details-1", category: "Details" },
+  ]);
+  dialog.props.onSelect(dialog.props.options[0]);
+  assert.equal(dialog.props.title, "Checklist · Build");
   assert.equal(openChecklistDialog(api, { ok: true, data: { workspace: { title: "Demo" }, currentStage: "01", stages: [{ id: "01", title: "Build", current: true }] } }), false);
+});
+
+test("checklist detail options wrap long and multiline guidance into readable rows", () => {
+  const options = checklistDetailsOptions("First line with several words that must wrap.\nSecond line.", 32);
+  assert.equal(options[0].title, "Back");
+  assert.deepEqual(options.slice(1).map((option) => option.title), ["First line with", "several words that", "must wrap.", "Second line."]);
+  assert.ok(options.slice(1).every((option) => option.disabled !== true));
 });
 
 test("sidebar stage metadata wraps below its wrapped title", () => {

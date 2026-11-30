@@ -224,6 +224,78 @@ test("structured execution items distinguish duplicate text and preserve identit
   } finally { removeRoot(root); }
 });
 
+test("string-only replacement preserves unambiguous details and rejects duplicate identity", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test", sessionId: "planning" });
+    context.createWorkspace("Replacement identity", { workspace: "999951", sessionId: "planning" });
+    const created = context.replaceStageExecution("999951", "01", "planning", 0, state({
+      remaining: [{ text: "Same", details: "First details" }, { text: "Same", details: "Second details" }, { text: "Unique", details: "Unique details" }],
+    }));
+    assert.throws(
+      () => context.replaceStageExecution("999951", "01", "planning", 1, state({ remaining: ["Same"] })),
+      (error) => error.code === ERROR_CODES.INVALID_ARGUMENT,
+    );
+    assert.equal(context.readStageExecution("999951", "01").data.revision, 1);
+
+    const replaced = context.replaceStageExecution("999951", "01", "planning", 1, state({ remaining: ["Unique"] }));
+    assert.equal(replaced.data.current.id, created.data.items.remaining[2].id);
+    assert.equal(replaced.data.current.details, "Unique details");
+
+    const edited = context.updateStageExecution("999951", "01", "planning", 2, {
+      edit: { remaining: [{ id: replaced.data.current.id, text: "Reworded unique" }] },
+    });
+    assert.equal(edited.data.current.details, "Unique details");
+
+    const mixed = context.replaceStageExecution("999951", "01", "planning", 3, state({
+      scope: [{ text: "Structured replacement item" }],
+      completed: ["Reworded unique"],
+    }));
+    assert.equal(mixed.data.items.completed[0].id, edited.data.current.id);
+    assert.equal(mixed.data.items.completed[0].details, "Unique details");
+  } finally { removeRoot(root); }
+});
+
+test("detailed execution items persist in schema 3, survive promotion, and expose Current guidance on resume", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test", sessionId: "planning" });
+    context.createWorkspace("Detailed execution", { workspace: "999950", sessionId: "planning" });
+    const created = context.replaceStageExecution("999950", "01", "planning", 0, state({
+      remaining: [
+        { text: "Implement storage", details: "Persist schema 3 records without changing compatibility string projections." },
+        { text: "Run tests", details: "Run focused execution and TUI tests before the broader checks." },
+      ],
+    }));
+    assert.equal(created.data.schema, 3);
+    assert.deepEqual(created.data.remaining, ["Implement storage", "Run tests"]);
+    assert.equal(created.data.current.details, "Persist schema 3 records without changing compatibility string projections.");
+    assert.equal(created.data.queued[0].details, "Run focused execution and TUI tests before the broader checks.");
+
+    const compatibilityUpdate = context.updateStageExecution("999950", "01", "planning", 1, {
+      add: { decisions: ["Preserve details for string-only updates"] },
+    });
+    assert.equal(compatibilityUpdate.data.schema, 3);
+    assert.equal(compatibilityUpdate.data.current.details, created.data.current.details);
+
+    context.handoff("999950", "01", "planning");
+    const resumed = context.startSession("999950", "01", { sessionId: "resumed" });
+    assert.equal(resumed.data.resume.context.execution_state.current.details, created.data.current.details);
+    assert.match(resumed.data.resume.instruction, /Current checklist details: Persist schema 3 records/);
+
+    const promoted = context.completeCurrentExecution("999950", "01", "resumed", 2);
+    assert.equal(promoted.data.current.id, created.data.queued[0].id);
+    assert.equal(promoted.data.current.details, "Run focused execution and TUI tests before the broader checks.");
+
+    const cleared = context.updateStageExecution("999950", "01", "resumed", 3, {
+      edit: { remaining: [{ id: promoted.data.current.id, details: null }] },
+    });
+    assert.equal(cleared.data.schema, 3);
+    assert.equal(Object.hasOwn(cleared.data.current, "details"), false);
+    assert.equal(cleared.data.current.id, promoted.data.current.id);
+  } finally { removeRoot(root); }
+});
+
 test("schema 1 mutation fails atomically when stable identity metadata exceeds the byte limit", () => {
   const root = makeRoot();
   try {
@@ -270,6 +342,20 @@ test("execution validation enforces item, count, byte, and canonical-storage lim
       () => context.replaceStageExecution("999944", "01", "planning", 0, state({ scope: ["x".repeat(501)] })),
       (error) => error.code === ERROR_CODES.EXECUTION_LIMIT_EXCEEDED,
     );
+    assert.throws(
+      () => context.replaceStageExecution("999944", "01", "planning", 0, state({ scope: [{ text: "Valid", details: " " }] })),
+      (error) => error.code === ERROR_CODES.INVALID_ARGUMENT,
+    );
+    assert.throws(
+      () => context.replaceStageExecution("999944", "01", "planning", 0, state({ scope: [{ text: "Valid", details: "x".repeat(4001) }] })),
+      (error) => error.code === ERROR_CODES.EXECUTION_LIMIT_EXCEEDED,
+    );
+    const detailHeavy = Array.from({ length: 9 }, (_, index) => ({ text: `Item ${index}`, details: "x".repeat(4000) }));
+    assert.throws(
+      () => context.replaceStageExecution("999944", "01", "planning", 0, state({ scope: detailHeavy })),
+      (error) => error.code === ERROR_CODES.EXECUTION_LIMIT_EXCEEDED,
+    );
+    assert.equal(fs.existsSync(context.storage.stageExecutionFile("999944", "01")), false);
     const fifty = (prefix) => Array.from({ length: 50 }, (_, index) => `${prefix} ${index}`);
     assert.throws(
       () => context.replaceStageExecution("999944", "01", "planning", 0, state({ scope: fifty("scope"), decisions: fifty("decision"), blockers: fifty("blocker"), verification: fifty("verification"), remaining: ["Item 201"] })),
@@ -282,9 +368,24 @@ test("execution validation enforces item, count, byte, and canonical-storage lim
     );
     assert.equal(fs.existsSync(context.storage.stageExecutionFile("999944", "01")), false);
 
+    const timestamp = new Date().toISOString();
     fs.writeFileSync(context.storage.stageExecutionFile("999944", "01"), "{\"schema\":1}\n");
     assert.throws(() => context.readStageExecution("999944", "01"), (error) => error.code === ERROR_CODES.STORAGE_ERROR);
-    const timestamp = new Date().toISOString();
+    fs.writeFileSync(context.storage.stageExecutionFile("999944", "01"), `${JSON.stringify({
+      schema: 3, workspace: "999944", stage: "01", revision: 1, created_at: timestamp, updated_at: timestamp, updated_by: "test",
+      items: { scope: [], completed: [], remaining: [{ id: "00000000-0000-4000-8000-000000000000", text: "Schema three", details: "Canonical details" }], decisions: [], blockers: [], verification: [] },
+    })}\n`);
+    assert.equal(context.readStageExecution("999944", "01").data.current.details, "Canonical details");
+    fs.writeFileSync(context.storage.stageExecutionFile("999944", "01"), `${JSON.stringify({
+      schema: 2, workspace: "999944", stage: "01", revision: 1, created_at: timestamp, updated_at: timestamp, updated_by: "test",
+      items: { scope: [], completed: [], remaining: [{ id: "00000000-0000-4000-8000-000000000000", text: "Schema two", details: "Not allowed before schema 3" }], decisions: [], blockers: [], verification: [] },
+    })}\n`);
+    assert.throws(() => context.readStageExecution("999944", "01"), (error) => error.code === ERROR_CODES.STORAGE_ERROR);
+    fs.writeFileSync(context.storage.stageExecutionFile("999944", "01"), `${JSON.stringify({
+      schema: 3, workspace: "999944", stage: "01", revision: 1, created_at: timestamp, updated_at: timestamp, updated_by: "test",
+      items: { scope: [], completed: [], remaining: [{ id: "00000000-0000-4000-8000-000000000000", text: "Schema three", details: " Not canonical " }], decisions: [], blockers: [], verification: [] },
+    })}\n`);
+    assert.throws(() => context.readStageExecution("999944", "01"), (error) => error.code === ERROR_CODES.STORAGE_ERROR);
     fs.writeFileSync(context.storage.stageExecutionFile("999944", "01"), `${JSON.stringify({
       schema: 2, workspace: "999944", stage: "01", revision: 1, created_at: timestamp, updated_at: timestamp, updated_by: "test",
       items: { scope: [], completed: [], remaining: [{ id: "not-stable", text: "Invalid ID" }], decisions: [], blockers: [], verification: [] },

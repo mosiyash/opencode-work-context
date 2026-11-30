@@ -27,15 +27,26 @@ last actor. Existing stages without this file remain valid and are never
 migrated or rewritten merely by reading or resuming.
 
 Schema 1 records retain those string arrays. Schema 2 records store each section
-as stable `{ id, text }` items and present compatible string arrays to existing
-consumers alongside structured `items`, `current`, and `queued` read data.
-Legacy identifiers are derived deterministically for reads and are persisted as
-stable schema 2 identifiers only after a mutation. This avoids an eager
-migration while allowing agents to identify the Current item without relying on
-its text.
+as stable `{ id, text }` items. Schema 3 adds an optional `details` field to
+those structured items. `text` remains the compact checklist label; `details`
+holds self-contained intent, constraints, references, and completion guidance.
+All schemas present compatible string arrays to existing consumers alongside
+structured `items`, `current`, and `queued` read data. Legacy identifiers are
+derived deterministically for reads and are persisted as stable schema 2
+identifiers only after a mutation. This avoids an eager migration while allowing
+agents to identify the Current item without relying on its text.
+
+Schema 2 remains readable and is not rewritten on read. A mutation writes
+schema 3 only when an item has details; a schema 3 record remains schema 3 even
+if a later edit clears its final detail. This version boundary is required
+because canonical record validation rejects unknown item keys. String-only
+replacement and update compatibility paths preserve an existing item's details
+when they retain that item's identity.
 
 Structured replacements and updates address items by ID. They can retain an ID
-while rewording text and can represent duplicate text safely. Compatibility
+while rewording text or editing details and can represent duplicate text safely.
+An edit may set `details` to a normalized string or to `null` to clear it.
+Compatibility
 string updates retain schema 1 normalization and exact-text behavior; they are
 rejected when duplicate text makes identity ambiguous. A schema 1 mutation that
 cannot fit after adding identity metadata fails with `EXECUTION_LIMIT_EXCEEDED`
@@ -54,13 +65,15 @@ writes protect the canonical file.
 Item text is trimmed. Compatibility strings are deduplicated and cannot overlap
 between Completed and Remaining. Structured items may share text but have
 globally unique IDs. Each section is limited to 50 items, the complete state to
-200 items and 32,768 serialized bytes, and each item text to 500 characters.
+200 items and 32,768 serialized bytes, each item text to 500 characters, and
+each optional details field to 4,000 characters.
 These bounds keep resume context concise and prevent append-only growth.
 Replacement is the explicit compaction mechanism.
 
 Resume injects an existing ledger only into that stage's presentation and
 context and instructs the agent to treat it as the current operational
-checkpoint. Updates are expected after meaningful scope changes, important
+checkpoint. It explicitly presents Current details when present, while keeping
+Queued labels compact. Updates are expected after meaningful scope changes, important
 decisions, substantial work units, blocker discovery, verification changes, and
 before handoff, not after trivial edits.
 
@@ -80,7 +93,8 @@ updates.
 The read-only TUI presents a concise progress summary and an optional checklist
 dialog. The dialog separates Current, Queued, Completed, Blockers, Verification,
 Scope, and Decisions without implying that completing a checklist controls the
-stage lifecycle.
+stage lifecycle. Selecting an item with details opens a read-only detail view;
+the sidebar and checklist list retain compact labels.
 
 ## Consequences
 

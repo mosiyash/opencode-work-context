@@ -46,9 +46,9 @@ const deliveryFinding = tool.schema.object({
   remediation_ids: tool.schema.array(tool.schema.string()).optional(),
   recommendation: tool.schema.string().optional(),
 }).strict();
-const executionItem = tool.schema.union([tool.schema.string(), tool.schema.object({ id: tool.schema.string().optional(), text: tool.schema.string() }).strict()]);
+const executionItem = tool.schema.union([tool.schema.string(), tool.schema.object({ id: tool.schema.string().optional(), text: tool.schema.string(), details: tool.schema.string().optional() }).strict()]);
 const executionRemoval = tool.schema.union([tool.schema.string(), tool.schema.object({ id: tool.schema.string() }).strict()]);
-const executionEdit = tool.schema.object({ id: tool.schema.string(), text: tool.schema.string() }).strict();
+const executionEdit = tool.schema.object({ id: tool.schema.string(), text: tool.schema.string().optional(), details: tool.schema.string().nullable().optional() }).strict().refine((item) => item.text !== undefined || item.details !== undefined, { message: "Structured execution edits require text or details" });
 const executionSections = Object.fromEntries(["scope", "completed", "remaining", "decisions", "blockers", "verification"].map((section) => [section, tool.schema.array(executionItem).optional()]));
 const executionRemovalSections = Object.fromEntries(["scope", "completed", "remaining", "decisions", "blockers", "verification"].map((section) => [section, tool.schema.array(executionRemoval).optional()]));
 const executionEditSections = Object.fromEntries(["scope", "completed", "remaining", "decisions", "blockers", "verification"].map((section) => [section, tool.schema.array(executionEdit).optional()]));

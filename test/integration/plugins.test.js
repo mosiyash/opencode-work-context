@@ -256,6 +256,20 @@ test("stage execution tools replace, update, read, and return stable revision er
     assert.equal(edited.data.current.id, completed.data.current.id);
     assert.equal(edited.data.current.text, "Verify compatibility");
 
+    const detailed = JSON.parse((await tools.work_context_update_stage_execution.execute({
+      expectedRevision: 4,
+      edit: { remaining: [{ id: completed.data.current.id, details: "Run the compatibility suite and inspect the result." }] },
+    }, executeContext)).output);
+    assert.equal(detailed.ok, true);
+    assert.equal(detailed.data.current.details, "Run the compatibility suite and inspect the result.");
+
+    const cleared = JSON.parse((await tools.work_context_update_stage_execution.execute({
+      expectedRevision: 5,
+      edit: { remaining: [{ id: completed.data.current.id, details: null }] },
+    }, executeContext)).output);
+    assert.equal(cleared.ok, true);
+    assert.equal(Object.hasOwn(cleared.data.current, "details"), false);
+
     const read = JSON.parse((await tools.work_context_read_stage_execution.execute({}, executeContext)).output);
     assert.deepEqual(read.data.completed, ["Implement it"]);
     const stale = JSON.parse((await tools.work_context_update_stage_execution.execute({ expectedRevision: 1, add: { remaining: ["Stale"] } }, executeContext)).output);

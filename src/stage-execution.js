@@ -15,6 +15,7 @@ export const EXECUTION_LIMITS = Object.freeze({
   itemsPerSection: 50,
   totalItems: 200,
   itemLength: 500,
+  detailsLength: 4000,
   bytes: 32768,
 });
 
@@ -27,6 +28,13 @@ const normalizeText = (text, section, code = ERROR_CODES.INVALID_ARGUMENT) => {
   if (typeof text !== "string" || !text.trim()) fail(code, `${section} must contain non-empty item text`);
   const value = text.trim();
   if (value.length > EXECUTION_LIMITS.itemLength) fail(code === ERROR_CODES.STORAGE_ERROR ? code : ERROR_CODES.EXECUTION_LIMIT_EXCEEDED, `Execution items cannot exceed ${EXECUTION_LIMITS.itemLength} characters`);
+  return value;
+};
+
+const normalizeDetails = (details, section, code = ERROR_CODES.INVALID_ARGUMENT) => {
+  if (typeof details !== "string" || !details.trim()) fail(code, `${section} details must be non-empty text`);
+  const value = details.trim();
+  if (value.length > EXECUTION_LIMITS.detailsLength) fail(code === ERROR_CODES.STORAGE_ERROR ? code : ERROR_CODES.EXECUTION_LIMIT_EXCEEDED, `Execution item details cannot exceed ${EXECUTION_LIMITS.detailsLength} characters`);
   return value;
 };
 
@@ -87,16 +95,18 @@ const validateId = (id, code = ERROR_CODES.INVALID_ARGUMENT) => {
   return id;
 };
 
-const normalizeStoredItems = (items) => {
+const normalizeStoredItems = (items, allowDetails = false) => {
   if (!items || typeof items !== "object" || Array.isArray(items) || !exactKeys(items, EXECUTION_SECTIONS)) fail(ERROR_CODES.STORAGE_ERROR, "Invalid stage execution state");
   const normalized = {};
   for (const section of EXECUTION_SECTIONS) {
     if (!Array.isArray(items[section])) fail(ERROR_CODES.STORAGE_ERROR, "Invalid stage execution state");
     normalized[section] = items[section].map((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, ["id", "text"])) fail(ERROR_CODES.STORAGE_ERROR, "Invalid stage execution state");
+      if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, allowDetails ? ["id", "text", "details"] : ["id", "text"])) fail(ERROR_CODES.STORAGE_ERROR, "Invalid stage execution state");
       const text = normalizeText(item.text, section, ERROR_CODES.STORAGE_ERROR);
       if (text !== item.text) fail(ERROR_CODES.STORAGE_ERROR, "Stage execution state is not normalized");
-      return { id: validateId(item.id, ERROR_CODES.STORAGE_ERROR), text };
+      const details = Object.hasOwn(item, "details") ? normalizeDetails(item.details, section, ERROR_CODES.STORAGE_ERROR) : undefined;
+      if (details !== undefined && details !== item.details) fail(ERROR_CODES.STORAGE_ERROR, "Stage execution state is not normalized");
+      return { id: validateId(item.id, ERROR_CODES.STORAGE_ERROR), text, ...(details === undefined ? {} : { details }) };
     });
   }
   assertItemCounts(normalized, ERROR_CODES.STORAGE_ERROR);
@@ -105,7 +115,7 @@ const normalizeStoredItems = (items) => {
 };
 
 export function executionItems(record) {
-  if (record.schema === 2) return Object.fromEntries(EXECUTION_SECTIONS.map((section) => [section, record.items[section].map((item) => ({ ...item }))]));
+  if (record.schema >= 2) return Object.fromEntries(EXECUTION_SECTIONS.map((section) => [section, record.items[section].map((item) => ({ ...item }))]));
   return Object.fromEntries(EXECUTION_SECTIONS.map((section) => [section, record[section].map((text, index) => ({ id: legacyItemId(section, index, text), text }))]));
 }
 
@@ -130,13 +140,20 @@ export function executionState(record) {
   return Object.fromEntries(EXECUTION_SECTIONS.map((section) => [section, executionItems(record)[section].map((item) => item.text)]));
 }
 
+const takePreviousItem = (previousItems, used, section, text) => {
+  const local = previousItems[section].filter((item) => item.text === text && !used.has(item.id));
+  if (local.length > 1) fail(ERROR_CODES.INVALID_ARGUMENT, "Text-only execution replacement is ambiguous; use item IDs", { text, matches: local.length });
+  if (local.length === 1) return local[0];
+  const acrossSections = EXECUTION_SECTIONS.flatMap((name) => previousItems[name]).filter((item) => item.text === text && !used.has(item.id));
+  if (acrossSections.length > 1) fail(ERROR_CODES.INVALID_ARGUMENT, "Text-only execution replacement is ambiguous; use item IDs", { text, matches: acrossSections.length });
+  return acrossSections[0];
+};
+
 export function executionItemsFromState(state, previous = null) {
   const previousItems = previous ? executionItems(previous) : Object.fromEntries(EXECUTION_SECTIONS.map((section) => [section, []]));
   const used = new Set();
-  const take = (section, text) => previousItems[section].find((item) => item.text === text && !used.has(item.id))
-    || EXECUTION_SECTIONS.flatMap((name) => previousItems[name]).find((item) => item.text === text && !used.has(item.id));
   const items = Object.fromEntries(EXECUTION_SECTIONS.map((section) => [section, state[section].map((text) => {
-    const previousItem = take(section, text);
+    const previousItem = takePreviousItem(previousItems, used, section, text);
     if (previousItem) used.add(previousItem.id);
     return previousItem || { id: randomUUID(), text };
   })]));
@@ -146,6 +163,10 @@ export function executionItemsFromState(state, previous = null) {
 
 export function executionInputUsesItems(input) {
   return EXECUTION_SECTIONS.some((section) => Array.isArray(input?.[section]) && input[section].some((item) => typeof item !== "string"));
+}
+
+export function executionSchemaFor(items, previous = null) {
+  return previous?.schema === 3 || EXECUTION_SECTIONS.some((section) => items[section].some((item) => Object.hasOwn(item, "details"))) ? 3 : 2;
 }
 
 export function executionPatchUsesItems(patch) {
@@ -198,14 +219,15 @@ export function normalizeExecutionItemState(input, previous = null) {
     items[section] = sectionItems.map((item) => {
       if (typeof item === "string") {
         const text = normalizeText(item, section);
-        const previousItem = previousItems[section].find((candidate) => candidate.text === text && !used.has(candidate.id));
+        const previousItem = takePreviousItem(previousItems, used, section, text);
         if (previousItem) used.add(previousItem.id);
         return previousItem || { id: randomUUID(), text };
       }
-      if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, ["id", "text"]) || item.text === undefined) fail(ERROR_CODES.INVALID_ARGUMENT, `${section} contains an invalid execution item`);
+      if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, ["id", "text", "details"]) || item.text === undefined) fail(ERROR_CODES.INVALID_ARGUMENT, `${section} contains an invalid execution item`);
       const id = item.id === undefined ? randomUUID() : validateId(item.id);
       used.add(id);
-      return { id, text: normalizeText(item.text, section) };
+      const details = Object.hasOwn(item, "details") ? normalizeDetails(item.details, section) : undefined;
+      return { id, text: normalizeText(item.text, section), ...(details === undefined ? {} : { details }) };
     });
   }
   assertItemCounts(items);
@@ -229,8 +251,17 @@ const normalizeItemChanges = (changes, operation) => {
         if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, ["id"])) fail(ERROR_CODES.INVALID_ARGUMENT, "Structured execution removals require an item ID");
         return { id: validateId(item.id) };
       }
-      if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, ["id", "text"]) || item.text === undefined) fail(ERROR_CODES.INVALID_ARGUMENT, `Structured execution ${operation} changes require item IDs and text`);
-      return { id: operation === "add" && item.id === undefined ? randomUUID() : validateId(item.id), text: normalizeText(item.text, section) };
+      if (!item || typeof item !== "object" || Array.isArray(item) || !exactKeys(item, ["id", "text", "details"])) fail(ERROR_CODES.INVALID_ARGUMENT, `Structured execution ${operation} changes contain an invalid item`);
+      if (operation === "add" && item.text === undefined) fail(ERROR_CODES.INVALID_ARGUMENT, "Structured execution additions require text");
+      if (operation === "edit" && item.id === undefined) fail(ERROR_CODES.INVALID_ARGUMENT, "Structured execution edits require an item ID");
+      if (operation === "edit" && item.text === undefined && !Object.hasOwn(item, "details")) fail(ERROR_CODES.INVALID_ARGUMENT, "Structured execution edits require text or details");
+      const result = { id: operation === "add" && item.id === undefined ? randomUUID() : validateId(item.id) };
+      if (item.text !== undefined) result.text = normalizeText(item.text, section);
+      if (Object.hasOwn(item, "details")) {
+        if (operation === "add" && item.details === null) fail(ERROR_CODES.INVALID_ARGUMENT, "Structured execution additions cannot clear details");
+        result.details = item.details === null ? null : normalizeDetails(item.details, section);
+      }
+      return result;
     });
   }
   return result;
@@ -250,11 +281,20 @@ export function applyExecutionItemPatch(current, patch) {
       if (matches.length !== 1) fail(ERROR_CODES.INVALID_ARGUMENT, "Text-only execution removal is ambiguous; use an item ID", { text: item.text, matches: matches.length });
       return matches[0].id;
     }));
-    const edits = new Map((edit[section] || []).map((item) => [item.id, item.text]));
+    const edits = new Map((edit[section] || []).map((item) => [item.id, item]));
     for (const id of [...removed, ...edits.keys()]) if (!known.has(id)) fail(ERROR_CODES.INVALID_ARGUMENT, "Execution item ID was not found", { id });
     items[section] = items[section]
       .filter((item) => !removed.has(item.id))
-      .map((item) => edits.has(item.id) ? { id: item.id, text: edits.get(item.id) } : item);
+      .map((item) => {
+        const change = edits.get(item.id);
+        if (!change) return item;
+        const next = { ...item, ...(change.text === undefined ? {} : { text: change.text }) };
+        if (Object.hasOwn(change, "details")) {
+          if (change.details === null) delete next.details;
+          else next.details = change.details;
+        }
+        return next;
+      });
     items[section].push(...(add[section] || []));
   }
   assertItemCounts(items);
@@ -266,7 +306,7 @@ export function validateExecutionRecord(record, workspace, stage) {
   const legacyAllowed = ["schema", "workspace", "stage", "revision", "created_at", "updated_at", "updated_by", ...EXECUTION_SECTIONS];
   const currentAllowed = ["schema", "workspace", "stage", "revision", "created_at", "updated_at", "updated_by", "items"];
   if (!record || typeof record !== "object" || Array.isArray(record)
-    || ![1, 2].includes(record.schema) || record.workspace !== workspace || record.stage !== stage
+    || ![1, 2, 3].includes(record.schema) || record.workspace !== workspace || record.stage !== stage
     || !Number.isInteger(record.revision) || record.revision < 1
     || !validTimestamp(record.created_at) || !validTimestamp(record.updated_at)
     || Date.parse(record.updated_at) < Date.parse(record.created_at)
@@ -280,7 +320,7 @@ export function validateExecutionRecord(record, workspace, stage) {
       if (EXECUTION_SECTIONS.some((section) => JSON.stringify(state[section]) !== JSON.stringify(record[section]))) fail(ERROR_CODES.STORAGE_ERROR, "Stage execution state is not normalized");
     } else {
       if (!exactKeys(record, currentAllowed)) fail(ERROR_CODES.STORAGE_ERROR, "Invalid stage execution state");
-      normalizeStoredItems(record.items);
+      normalizeStoredItems(record.items, record.schema === 3);
     }
   } catch (error) {
     if (error.code === ERROR_CODES.STORAGE_ERROR) throw error;

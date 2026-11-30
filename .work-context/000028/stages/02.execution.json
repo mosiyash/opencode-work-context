@@ -1,0 +1,48 @@
+{
+  "schema": 2,
+  "workspace": "000028",
+  "stage": "02",
+  "revision": 4,
+  "created_at": "2026-11-30T16:05:00.105Z",
+  "updated_at": "2026-11-30T16:11:35.375Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "63127637-ba86-4004-ba37-869a873f4096",
+        "text": "Add optional details to structured execution items without changing compatibility projections"
+      }
+    ],
+    "completed": [
+      {
+        "id": "c8ca3d32-f5d3-4216-81ec-d69dfe0769a8",
+        "text": "Map the execution contract and affected integration points"
+      },
+      {
+        "id": "eb65ef87-3768-4365-a52a-9261c101afba",
+        "text": "Implement and test structured item details"
+      }
+    ],
+    "remaining": [],
+    "decisions": [],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "83abbbd4-3291-4232-b674-799d24ae77cd",
+        "text": "npm test passed"
+      },
+      {
+        "id": "b618fd0e-9571-4607-a672-ce3a5bd0e4ed",
+        "text": "npm run test:tui passed"
+      },
+      {
+        "id": "36843e9e-1403-46bd-827c-db0fa7fb3937",
+        "text": "npm run check:language passed"
+      },
+      {
+        "id": "6da8a8b6-b850-44c6-a4e4-3fb58b9656f4",
+        "text": "npm pack --dry-run passed"
+      }
+    ]
+  }
+}

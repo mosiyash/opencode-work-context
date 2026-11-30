@@ -196,17 +196,26 @@ returned revision as an optimistic concurrency guard:
 /wc stage execution read 000001 02
 /wc stage execution replace 000001 02 0 "{\"scope\":[\"Add CSV export\"],\"remaining\":[\"Implement endpoint\",\"Add tests\"]}"
 /wc stage execution update 000001 02 1 "{\"add\":{\"completed\":[\"Implement endpoint\"]},\"remove\":{\"remaining\":[\"Implement endpoint\"]}}"
+/wc stage execution update 000001 02 2 "{\"edit\":{\"remaining\":[{\"id\":\"item-id\",\"details\":\"Handle authorization and return a paginated response.\"}]}}"
 ```
 
 `replace` replaces the complete logical state; any omitted section becomes empty. `update`
 atomically adds and removes exact normalized items. Mutations require the active
 stage session. A stale revision fails with `EXECUTION_REVISION_CONFLICT` rather
 than overwriting newer work. Each section is limited to 50 items, the complete
-state to 200 items and 32,768 serialized bytes, and each item to 500 characters.
+state to 200 items and 32,768 serialized bytes, and each item label to 500 characters.
 The first Remaining item is `Current`; later items are `Queued`. Agents work only
 on Current by default and do not combine Queued work into the same change set
 unless the user explicitly requests it. The read model includes stable item IDs,
 so Current and Queued remain unambiguous even when text is duplicated or revised.
+Structured items may also carry optional `details` (up to 4,000 characters) for
+self-contained intent and completion guidance. Details are returned on the
+structured item, shown explicitly for Current on resume, and available from the
+read-only checklist dialog without expanding the sidebar or queued labels.
+Schema 1 string arrays and schema 2 `{ id, text }` records remain readable.
+Schema 3 is selected when details first appear and remains the record version if
+the final detail is later cleared. Set structured edit `details` to `null` to
+clear it.
 After completing Current, read the latest revision and use `complete-current` to
 move it to Completed and promote the next Queued item. Update the ledger at
 meaningful boundaries, not after every edit. Checklist state never completes a
