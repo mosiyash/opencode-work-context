@@ -103,7 +103,7 @@ const renderStagesContent = (result, theme, runtime = defaultRuntime, attention,
         stage.tracker_links?.length && `Tasks: ${stage.tracker_links.map(trackerLinkText).join(", ")}`,
         stage.depends_on?.length && `Deps: ${formatStageIds(stage.depends_on)}`,
       ].filter(Boolean).join(" · ");
-      const metadata = showDependencies ? [recommendation, stageMetadata, stageCandidateText(stage), stage.current && checklistSummaryText(stage.execution)].filter(Boolean).join("\n") : "";
+      const metadata = showDependencies ? [recommendation, stage.commit_mode && `Commits: ${stage.commit_mode.replace("_", "-")} (override)`, stageMetadata, stageCandidateText(stage), stage.current && checklistSummaryText(stage.execution)].filter(Boolean).join("\n") : "";
       const attentionSignal = attentionSummaryText(unread);
       const onMouseDown = (event) => {
         if (event?.button != null && event.button !== 0) return;

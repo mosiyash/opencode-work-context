@@ -33,6 +33,7 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
     : sessions.find((session) => session.session_id === currentSession?.session_id);
   const currentStage = matchingSession?.stage || null;
   const mode = record.mode || "standard";
+  const commitMode = record.commit_mode || "manual";
   const candidateProjection = mode === "startup" ? context.candidates().activeProjection(record.workspace) : null;
   const deliveryProjection = context.deliveries().projection(record.workspace);
   const delivery = deliveryProjection.committed.count || deliveryProjection.environments.length || deliveryProjection.unavailable
@@ -47,6 +48,7 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
     title: record.title,
     status: record.status,
     mode,
+    commit_mode: commitMode,
     ...(candidateProjection ? { candidates: candidateProjection.summary } : {}),
     ...(delivery ? { delivery } : {}),
     stages: visibleStages
@@ -57,6 +59,7 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
         description: stage.description,
         depends_on: stage.depends_on.filter((dependency) => visibleStageIds.has(dependency)),
         tracker_links: stage.tracker_links || [],
+        ...(stage.commit_mode ? { commit_mode: stage.commit_mode } : {}),
         ...stageCapabilityProfiles(context.storage, stage, capabilityMappings),
         ...(candidateProjection?.by_stage[stage.stage] ? { candidates: candidateProjection.by_stage[stage.stage] } : {}),
         current: stage.stage === currentStage,

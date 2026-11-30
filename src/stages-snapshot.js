@@ -36,6 +36,7 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
 
     const workspace = context.storage.readWorkspace(session.workspace).data;
     const mode = workspace.mode || "standard";
+    const commitMode = workspace.commit_mode || "manual";
     const candidateProjection = mode === "startup" ? context.candidates().activeProjection(session.workspace) : null;
     const deliveryProjection = context.deliveries().projection(session.workspace);
     const delivery = deliveryProjection.committed.count || deliveryProjection.environments.length || deliveryProjection.unavailable
@@ -53,7 +54,8 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
         status: stage.status,
         description: stage.description,
         depends_on: stage.depends_on.filter((dependency) => visibleStageIds.has(dependency)),
-        tracker_links: stage.tracker_links || [],
+         tracker_links: stage.tracker_links || [],
+         ...(stage.commit_mode ? { commit_mode: stage.commit_mode } : {}),
         ...stageCapabilityProfiles(context.storage, stage, capabilityMappings),
         ...(candidateProjection?.by_stage[stage.stage] ? { candidates: candidateProjection.by_stage[stage.stage] } : {}),
         current: stage.stage === session.stage,
@@ -68,7 +70,7 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
       ok: true,
       data: {
         schema: 1,
-        workspace: { id: workspace.workspace, title: workspace.title, status: workspace.status, mode, ...(candidateProjection ? { candidates: candidateProjection.summary } : {}), ...(delivery ? { delivery } : {}) },
+        workspace: { id: workspace.workspace, title: workspace.title, status: workspace.status, mode, commit_mode: commitMode, ...(candidateProjection ? { candidates: candidateProjection.summary } : {}), ...(delivery ? { delivery } : {}) },
         stages,
         currentStage,
         generatedAt: new Date().toISOString(),

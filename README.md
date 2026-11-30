@@ -216,6 +216,42 @@ Schema 1 string arrays and schema 2 `{ id, text }` records remain readable.
 Schema 3 is selected when details first appear and remains the record version if
 the final detail is later cleared. Set structured edit `details` to `null` to
 clear it.
+
+### Checklist Commit Mode
+
+Workspace metadata persists `commit_mode` as `manual` (the default) or
+`per_item`. A stage may override this setting, or clear its override to inherit
+the workspace value:
+
+```text
+/wc workspace commit-mode 000001 per_item
+/wc stage commit-mode 000001 02 manual
+/wc stage commit-mode 000001 02 clear
+```
+
+Legacy schema-1 workspace and stage records without `commit_mode` remain
+readable as `manual`; reads do not migrate them. The effective mode and whether
+it comes from the workspace or stage are returned on resume.
+
+`per_item` is persistent authorization, not an implicit Git side effect. Before
+each direct commit or candidate fallback, the agent must read the effective mode
+again and proceed only while it returns `per_item`. This is an agent-policy
+preflight, not atomic Git enforcement. Before completing Current, the agent must
+define an explicit patch boundary, run relevant verification, and create a safe
+direct commit. Candidate publication remains separate. The user-only
+`commited <SHA>` acknowledgement contract is independent of agent-created
+per-item commits.
+
+In startup mode, the agent first inspects pending candidates related to the
+current stage and assesses direct publication. Only a ready `exact` candidate
+explicitly related to the current stage may substitute when direct publication
+is unsafe but the patch is separable. `shared_foundation` and `integration`
+candidates do not satisfy Current completion. A real patch or merge conflict,
+failed verification, or incoherent boundary remains a blocker and Current must
+not be completed. This policy never authorizes unrelated changes.
+
+`complete-current` remains an atomic ledger-only operation: it never runs Git
+or creates a commit itself.
 After completing Current, read the latest revision and use `complete-current` to
 move it to Completed and promote the next Queued item. Update the ledger at
 meaningful boundaries, not after every edit. Checklist state never completes a

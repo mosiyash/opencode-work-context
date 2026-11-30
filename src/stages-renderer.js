@@ -34,8 +34,10 @@ const workspaceCandidateSummary = (candidates) => {
   ].filter(Boolean);
   return `Candidates ${states.join(" ")}`;
 };
+const commitModeLabel = (mode) => (mode || "manual").replace("_", "-");
 export const workspaceStatusLines = (workspace, attention = "") => [
-  `${workspace.mode || "standard"}${attention ? ` · Attention ${attention}` : ""}`,
+  `${workspace.mode || "standard"} · commits: ${commitModeLabel(workspace.commit_mode)}`,
+  attention ? `Attention ${attention}` : null,
   workspaceCandidateSummary(workspace.candidates),
   deliverySummary(workspace.delivery),
 ].filter(Boolean);
@@ -56,7 +58,7 @@ export const formatStageIds = (ids = []) => {
   flush();
   return ranges.join(", ");
 };
-const profileSummary = (stage) => {
+  const profileSummary = (stage) => {
   return stage.execution_profile && stage.execution_depth
     ? [capitalize(stage.execution_profile), capitalize(stage.execution_depth), stage.recommended_model && capitalize(stage.recommended_model)].filter(Boolean).join(" · ")
     : null;
@@ -116,7 +118,7 @@ export function renderStagesPanel(result) {
   for (const stage of snapshot.stages) {
     const pending = candidateSummary(stage);
     const profiles = profileSummary(stage);
-    lines.push(`${statusMarker(stage.status)} ${stage.id}. ${stage.title}${profiles ? `\n${profiles}` : ""}${stage.depends_on?.length ? `\nDeps: ${formatStageIds(stage.depends_on)}` : ""}${pending ? `\n${pending}` : ""}`);
+    lines.push(`${statusMarker(stage.status)} ${stage.id}. ${stage.title}${profiles ? `\n${profiles}` : ""}${stage.commit_mode ? `\nCommits: ${commitModeLabel(stage.commit_mode)} (override)` : ""}${stage.depends_on?.length ? `\nDeps: ${formatStageIds(stage.depends_on)}` : ""}${pending ? `\n${pending}` : ""}`);
   }
   if (result.stale) lines.push(`! stale: ${result.error?.code || "STORAGE_ERROR"}`);
   return lines.join("\n");

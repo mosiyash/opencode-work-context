@@ -3,7 +3,7 @@ description: Explicit work-context lifecycle commands backed by structured tools
 subtask: false
 ---
 
-<!-- opencode-work-context-protocol: {"schema":1,"major":1,"minor":3,"descriptor_hash":"sha256:08ec85ffd42546b86bd07ce8f924ddc3f1e671c54211c161751e4af8b91fae32"} -->
+<!-- opencode-work-context-protocol: {"schema":1,"major":1,"minor":5,"descriptor_hash":"sha256:69c90783d3bc08ffd46dc764ba93a0feabaaf10f1e4d7fe0b170c633e6dd20e0"} -->
 
 Interpret `/wc $ARGUMENTS` as an explicit work-context operation. Use the matching
 `work_context_*` custom tool registered by the installed package plugin with structured arguments. Never edit work-context
@@ -31,6 +31,8 @@ Use these exact tool mappings; do not invent shortened tool names:
 - `workspace list <workspace>` or `<workspace> list` -> `work_context_workspace_list`
 - `workspace rename <workspace> "title"` -> `work_context_rename_workspace`
 - `workspace mode <workspace> <standard|startup>` -> `work_context_set_workspace_mode`
+- `workspace commit-mode <workspace> <manual|per_item>` -> `work_context_set_workspace_commit_mode`
+- `stage commit-mode read [<workspace>] [<stage>]` -> `work_context_read_effective_commit_mode`
 - `candidate create <workspace> "title" ["message"] [strategy <exact|shared_foundation|integration>] [stages <stage>...]` -> `work_context_create_candidate`
 - `candidate capture <workspace> <candidateId> paths <path>...` or `candidate capture <workspace> <candidateId> patch "patch"` -> `work_context_capture_candidate`
 - `candidate preview <workspace> <candidateId>` -> `work_context_preview_candidate`
@@ -55,6 +57,7 @@ Use these exact tool mappings; do not invent shortened tool names:
 - `profiles reset` -> ask for global or project scope and confirmation, then `work_context_reset_capability_profiles`
 - `stage add [<workspace>] ...` -> `work_context_add_stage` (optional `prompt`; infer missing execution capability and depth from the complete stage context before calling the tool)
 - `stage profiles [<workspace>] [<stage>] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>|clear] [review <routine|implementation|architecture|security|review|clear>]` -> `work_context_set_stage_profiles`
+- `stage commit-mode [<workspace>] [<stage>] <manual|per_item|clear>` -> `work_context_set_stage_commit_mode`
 - `stage profiles refresh <workspace> [<stage>] [--include-explicit]` -> inspect current stage context, infer classifications, then `work_context_refresh_stage_profiles`
 - `stage reopen <workspace> <stage> "reason"` -> `work_context_reopen_stage`
 - `stage restore <workspace> <stage> "reason"` -> `work_context_restore_stage`
@@ -80,6 +83,8 @@ Supported syntax:
 - `workspace list <workspace>`
 - `workspace rename <workspace> "title"`
 - `workspace mode <workspace> <standard|startup>`
+- `workspace commit-mode <workspace> <manual|per_item>`
+- `stage commit-mode read [<workspace>] [<stage>]`
 - `candidate create <workspace> "title" ["message"] [strategy <exact|shared_foundation|integration>] [stages <stage>...]`
 - `candidate capture <workspace> <candidateId> paths <path>...`
 - `candidate capture <workspace> <candidateId> patch "patch"`
@@ -105,6 +110,7 @@ Supported syntax:
 - `profiles reset`
 - `stage add [<workspace>] "title" ["prompt"] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>] [review <routine|implementation|architecture|security|review>]`
 - `stage profiles [<workspace>] [<stage>] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>|clear] [review <routine|implementation|architecture|security|review|clear>]`
+- `stage commit-mode [<workspace>] [<stage>] <manual|per_item|clear>`
 - `stage profiles refresh <workspace> [<stage>] [--include-explicit]`
 - `stage reopen <workspace> <stage> "reason"`
 - `stage restore <workspace> <stage> "reason"`
@@ -147,6 +153,9 @@ Supported syntax:
 - update execution state after meaningful scope changes, decisions, substantial work, blockers, or verification changes and before handoff; do not update it for every trivial edit or tool call
 - work only on Current by default. Do not combine Queued items into one change set unless the user explicitly asks to batch them
 - after completing a meaningful Current item, read the latest revision and call `stage execution complete-current`; it atomically moves only Current to Completed and promotes the next queued item. Retain ordering and briefly report the transition in normal output
+- workspace `commit_mode` is persistent checklist commit authorization with `manual` as the default and `per_item` as the only commit policy. A stage may override it or use `clear` to inherit. It does not make `stage execution complete-current` perform Git work.
+- in effective `per_item` mode, immediately before each direct commit or candidate fallback, call `stage commit-mode read` and proceed only when it still returns `per_item`. This is an agent-policy preflight, not atomic Git enforcement. Define an explicit patch boundary, run relevant verification, and create a safe direct commit before complete-current. Candidate publication remains separate.
+- in startup plus `per_item` mode, inspect pending candidates related to the current stage and assess direct publication first. Only a ready `exact` candidate explicitly related to the current stage may substitute when direct publication is unsafe but separable; `shared_foundation` and `integration` candidates do not satisfy Current completion. Reconcile stale related candidate intent after a direct commit. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current. Authorization never includes unrelated changes.
 - `resume` returns `resume.presentation` and `resume.context`; before doing any work, report a concise human-oriented summary in the user's language with the stage title, a plain-language Goal, previous progress when useful, and the immediate next action
 - when the saved prompt contains several clear deliverables, add `In this stage we will` with 2-5 short outcome-oriented bullets derived only from the prompt, previous result, and workspace knowledge; do not invent scope, and omit this block for a small stage
 - do not expose raw workspace/stage/session identifiers, ordinals, `ok` flags, or absent error codes in the user-facing resume summary
@@ -155,7 +164,7 @@ Supported syntax:
 - Planning-stage resume may include `resume.context.delivery_context`, a bounded workspace-level summary of committed candidates and environment checkpoints; it is release coordination context, not stage ownership
 - when the user asks how to deploy from Planning, inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI; produce ordered prerequisites, deployment, verification, rollback, and unresolved blockers instead of assuming that push or one generic command is sufficient
 - delivery planning must never persist secret values; mention only required secret or configuration names, ask one focused question when environment or baseline is ambiguous, and never mark delivery merely because commit, push, or CI succeeded
-- an associated OpenCode session resumed in a `startup` workspace receives `resume.context.workflow_policy`; follow it as active agent policy: a shared dirty worktree and concurrent stages are expected, stages do not own files or commits, and ready work should be captured promptly into an explicit candidate; once a coherent commit intent exists, create or refresh its draft candidate before switching stages or handing off; on resume inspect `resume.context.pending_candidates` before creating a duplicate or another commit boundary; prefer an `exact` candidate when safely separable, use `shared_foundation` when several stages use one coherent change, and use `integration` when intertwined changes form one reviewable and testable result; mixed provenance and complete files containing unrelated stage work are not reasons to require prior commits or stop; stop only for a concrete patch conflict, an incoherent candidate boundary, or failed required verification
+- an associated OpenCode session resumed in a `startup` workspace receives `resume.context.workflow_policy`; follow it as active agent policy. Under effective `manual` commit mode, a shared dirty worktree and concurrent stages are expected, stages do not own files or commits, and ready work should be captured promptly into an explicit candidate; once a coherent commit intent exists, create or refresh its draft candidate before switching stages or handing off; on resume inspect `resume.context.pending_candidates` before creating a duplicate or another commit boundary; prefer an `exact` candidate when safely separable, use `shared_foundation` when several stages use one coherent change, and use `integration` when intertwined changes form one reviewable and testable result; mixed provenance and complete files containing unrelated stage work are not reasons to require prior commits or stop; stop only for a concrete patch conflict, an incoherent candidate boundary, or failed required verification. Under effective `per_item` mode, use the direct-first and exact-related fallback policy above instead.
 - standard-mode and unassociated core sessions do not receive startup policy; retain the existing conservative worktree behavior there
 - after presenting the summary, continue work immediately when `resume.next_action` is `start_work`; do not ask for generic confirmation
 - a stage may require confirmation only with an exact standalone `RESUME_CONFIRMATION: required` line in its saved prompt; when `resume.next_action` is `await_confirmation`, present the summary and wait before inspecting or modifying application code

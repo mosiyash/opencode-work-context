@@ -81,14 +81,15 @@ test("snapshot selects workspace and current stage by OpenCode session ID", () =
     context.addStage("999987", "Implementation", { goal: "Build the panel" });
     context.startSession("999987", "02", { sessionId: "oc-2" });
     context.linkIssue("999987", "https://gitlab.example/group/project/-/work_items/42", "02");
+    context.setStageCommitMode("999987", "02", "per_item");
 
     const result = readStagesSnapshot({ projectRoot: root, sessionId: "oc-2" });
     assert.equal(result.ok, true);
-    assert.deepEqual(result.data.workspace, { id: "999987", title: "Panel workspace", status: "in_progress", mode: "standard" });
+    assert.deepEqual(result.data.workspace, { id: "999987", title: "Panel workspace", status: "in_progress", mode: "standard", commit_mode: "manual" });
     assert.equal(result.data.currentStage, "02");
     assert.deepEqual(result.data.stages, [
       { id: "01", title: "Planning", status: "in_progress", description: "Clarify the work goal and constraints", depends_on: [], tracker_links: [], current: false },
-      { id: "02", title: "Implementation", status: "in_progress", description: "Build the panel", depends_on: [], tracker_links: [{ url: "https://gitlab.example/group/project/-/work_items/42", provider: "gitlab", project: "group/project", iid: 42 }], current: true },
+      { id: "02", title: "Implementation", status: "in_progress", description: "Build the panel", depends_on: [], tracker_links: [{ url: "https://gitlab.example/group/project/-/work_items/42", provider: "gitlab", project: "group/project", iid: 42 }], commit_mode: "per_item", current: true },
     ]);
     assert.equal(typeof result.data.generatedAt, "string");
   } finally { removeRoot(root); }
@@ -188,7 +189,7 @@ test("renderer includes compact status rows and a non-color current marker", () 
   } });
   assert.match(output, /\[ \] 01\. Plan/);
   assert.doesNotMatch(output, /Define scope/);
-  assert.match(output, /^Demo\nstartup\n\nStages · in_progress/);
+  assert.match(output, /^Demo\nstartup · commits: manual\n\nStages · in_progress/);
   assert.match(output, /Stages · in_progress/);
 });
 
@@ -202,7 +203,7 @@ test("renderer shows compact active candidate counts only when present", () => {
     stages: [],
   } });
 
-  assert.match(startup, /startup\nCandidates …1 ✓2/);
+  assert.match(startup, /startup · commits: manual\nCandidates …1 ✓2/);
   assert.doesNotMatch(standard, /Candidates/);
 });
 
@@ -355,7 +356,7 @@ test("renderer keeps workspace context separate and lets long titles wrap", () =
     workspace: { id: "000001", title: "A workspace title that is deliberately much too long" },
     stages: [{ id: "01", title: "A stage title that is deliberately much too long", status: "planned", description: "A description that is deliberately much too long for the compact sidebar panel", current: false }],
   } });
-  assert.match(output, /^A workspace title that is deliberately much too long\nstandard\n\nStages/);
+  assert.match(output, /^A workspace title that is deliberately much too long\nstandard · commits: manual\n\nStages/);
   assert.match(output, /\[ \] 01\. A stage title that is deliberately much too long/);
   assert.doesNotMatch(output, /A description that is deliberately/);
 });
@@ -432,7 +433,7 @@ test("sidebar keeps workspace title clean and renders a grouped attention summar
   });
   const output = renderedText(element);
   const [workspaceBlock] = element.props.children();
-  assert.match(output, /^B2B platform\s+startup · Attention ×1 !2 \?1 ✓3\s+Stages/);
+  assert.match(output, /^B2B platform\s+startup · commits: manual\s+Attention ×1 !2 \?1 ✓3\s+Stages/);
   assert.doesNotMatch(output, /^\[/);
   assert.equal(workspaceBlock.props.children[1].props.fg, "muted");
 });
@@ -481,7 +482,7 @@ test("native sidebar renders the workflow mode below the workspace title", () =>
     workspace: { id: "000001", title: "Demo", status: "in_progress", mode: "startup" },
     stages: [],
   } }, {}, runtime));
-  assert.match(output, /Demo\s+startup\s+Stages/);
+  assert.match(output, /Demo\s+startup · commits: manual\s+Stages/);
 });
 
 test("native sidebar renders one compact capability recommendation in details", () => {
@@ -503,6 +504,21 @@ test("native sidebar renders one compact capability recommendation in details", 
     stages: [{ id: "01", title: "Design", status: "planned", depends_on: [], execution_profile: "architecture", execution_depth: "deep", recommended_model: "Sol" }],
   } }, {}, runtime, undefined, false));
   assert.doesNotMatch(collapsed, /architecture · deep · Sol/);
+});
+
+test("native sidebar shows only explicit stage commit-mode overrides", () => {
+  const runtime = { jsx: (type, props) => ({ type, props }) };
+  const output = renderedText(renderStagesElement({ ok: true, data: {
+    workspace: { id: "000001", title: "Demo", status: "in_progress", mode: "standard", commit_mode: "per_item" },
+    stages: [
+      { id: "01", title: "Inherited", status: "planned", depends_on: [] },
+      { id: "02", title: "Override", status: "planned", depends_on: [], commit_mode: "manual" },
+    ],
+  } }, {}, runtime));
+
+  assert.match(output, /standard · commits: per-item/);
+  assert.match(output, /02\. Override\s+Commits: manual \(override\)/);
+  assert.doesNotMatch(output, /01\. Inherited\s+Commits:/);
 });
 
 test("current stage capability details use the host session model instead of a synthetic label", () => {
@@ -547,14 +563,15 @@ test("native sidebar combines available workspace signals into one muted row", (
     attentionForStage: () => ({ count: 1, reason: "question", items: [{ sessionId: "question", reason: "question" }] }),
   });
   const [workspaceBlock, stagesBlock, stageRow] = element.props.children();
-  const summary = workspaceBlock.props.children[2];
+  const summary = workspaceBlock.props.children[3];
 
-  assert.equal(workspaceBlock.props.children.length, 4);
+  assert.equal(workspaceBlock.props.children.length, 5);
   assert.equal(summary.props.fg, "muted");
   assert.equal(summary.props.wrapMode, "word");
-  assert.equal(workspaceBlock.props.children[1].props.children, "startup · Attention ?1");
+  assert.equal(workspaceBlock.props.children[1].props.children, "startup · commits: manual");
+  assert.equal(workspaceBlock.props.children[2].props.children, "Attention ?1");
   assert.equal(summary.props.children, "Candidates …2 ✓1");
-  assert.equal(workspaceBlock.props.children[3].props.children, "Delivery production · 2 tracked pending");
+  assert.equal(workspaceBlock.props.children[4].props.children, "Delivery production · 2 tracked pending");
   assert.equal(stagesBlock.props.children[0].props.children.props.children, "Stages");
   assert.equal(stageRow.props.children[2].props.children[0].props.children, "01. Visible");
 });
@@ -569,7 +586,7 @@ test("native sidebar renders metadata-only delivery status", () => {
     workspace: { id: "000001", title: "Demo", status: "in_progress", mode: "startup", delivery: { committed: 4, plan_needed: false, environments: [{ environment: "production", pending: 2 }] } },
     stages: [],
   } }, {}, runtime));
-  assert.match(planNeeded, /startup\s+Delivery 4 commits · ! plan\s+Stages/);
+  assert.match(planNeeded, /startup · commits: manual\s+Delivery 4 commits · ! plan\s+Stages/);
   assert.match(pending, /Delivery production · 2 tracked pending/);
   assert.doesNotMatch(`${planNeeded}${pending}`, /deployed_head|commit_hash|changed_paths/);
 });
@@ -921,7 +938,7 @@ test("stages panel does not claim the whole sidebar height", () => {
   const [workspaceBlock, stagesBlock] = element.props.children();
   assert.equal(workspaceBlock.props.marginBottom, 1);
   assert.equal(workspaceBlock.props.children[0].props.children.props.children, "Demo workspace");
-  assert.equal(workspaceBlock.props.children[1].props.children, "standard");
+  assert.equal(workspaceBlock.props.children[1].props.children, "standard · commits: manual");
   assert.equal(stagesBlock.props.children[0].props.children.props.children, "Stages");
 });
 
@@ -1277,6 +1294,9 @@ test("package exports preserve server and TUI plugin entry points", async () => 
   const profilesTool = await import("opencode-work-context/tools/work_context_set_stage_profiles");
   const refreshProfilesTool = await import("opencode-work-context/tools/work_context_refresh_stage_profiles");
   const configureProfilesTool = await import("opencode-work-context/tools/work_context_configure_capability_profiles");
+  const workspaceCommitModeTool = await import("opencode-work-context/tools/work_context_set_workspace_commit_mode");
+  const stageCommitModeTool = await import("opencode-work-context/tools/work_context_set_stage_commit_mode");
+  const effectiveCommitModeTool = await import("opencode-work-context/tools/work_context_read_effective_commit_mode");
   assert.equal(typeof server.default, "function");
   assert.equal(typeof serverEntry.default.server, "function");
   assert.equal(typeof tui.default.tui, "function");
@@ -1285,6 +1305,9 @@ test("package exports preserve server and TUI plugin entry points", async () => 
   assert.equal(typeof profilesTool.default.execute, "function");
   assert.equal(typeof refreshProfilesTool.default.execute, "function");
   assert.equal(typeof configureProfilesTool.default.execute, "function");
+  assert.equal(typeof workspaceCommitModeTool.default.execute, "function");
+  assert.equal(typeof stageCommitModeTool.default.execute, "function");
+  assert.equal(typeof effectiveCommitModeTool.default.execute, "function");
   assert.equal(packageManifest.exports["./plugin"], "./plugin/work-context.js");
   assert.equal(packageManifest.exports["./server"], "./plugin/server.js");
   assert.equal(packageManifest.exports["./tui"], "./plugin/tui.js");

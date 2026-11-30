@@ -195,6 +195,29 @@ test("workspace mode tool persists an explicit workflow mode", async () => {
   }
 });
 
+test("commit-mode tools persist workspace policy and clear a stage override", async () => {
+  const fixture = createFixture();
+  try {
+    const { context } = fixture;
+    context.createWorkspace("Commit mode tool workspace", { workspace: "999905", sessionId: "oc-create" });
+    context.handoff("999905", "01", "oc-create");
+    context.addStage("999905", "Implementation", { prompt: "Implement and verify." });
+    const executeContext = { directory: fixture.root, worktree: fixture.root, sessionID: "oc-mode", metadata: async () => {} };
+
+    const workspace = JSON.parse((await tools.work_context_set_workspace_commit_mode.execute({ workspace: "999905", commitMode: "per_item" }, executeContext)).output);
+    const effective = JSON.parse((await tools.work_context_read_effective_commit_mode.execute({ workspace: "999905", stage: "02" }, executeContext)).output);
+    const override = JSON.parse((await tools.work_context_set_stage_commit_mode.execute({ workspace: "999905", stage: "02", commitMode: "manual" }, executeContext)).output);
+    const cleared = JSON.parse((await tools.work_context_set_stage_commit_mode.execute({ workspace: "999905", stage: "02", commitMode: null }, executeContext)).output);
+
+    assert.deepEqual(workspace.data, { workspace: "999905", commit_mode: "per_item" });
+    assert.deepEqual(effective.data, { workspace: "999905", stage: "02", mode: "per_item", source: "workspace" });
+    assert.equal(override.data.commit_mode_source, "stage");
+    assert.deepEqual(cleared.data, { workspace: "999905", stage: "02", commit_mode: null, effective_commit_mode: "per_item", commit_mode_source: "workspace" });
+  } finally {
+    fixture.cleanup();
+  }
+});
+
 test("structured tools accept unpadded IDs and return canonical IDs", async () => {
   const fixture = createFixture();
   try {

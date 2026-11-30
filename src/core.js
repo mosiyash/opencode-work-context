@@ -18,6 +18,15 @@ import { rollbackCommitRef } from "./git-candidates.js";
 
 const actor = (options) => options.actor || "OpenCode";
 const workspaceMode = (data) => data.mode || "standard";
+const COMMIT_MODES = ["manual", "per_item"];
+const workspaceCommitMode = (data) => data.commit_mode || "manual";
+const effectiveCommitMode = (workspace, stage) => ({
+  mode: stage.commit_mode || workspaceCommitMode(workspace),
+  source: stage.commit_mode ? "stage" : "workspace",
+});
+const assertCommitMode = (value, name = "commit mode") => {
+  if (!COMMIT_MODES.includes(value)) fail(ERROR_CODES.INVALID_ARGUMENT, `${name} must be one of: ${COMMIT_MODES.join(", ")}`);
+};
 const assertCapabilityProfile = (value, name) => {
   if (value !== undefined && value !== null && !CAPABILITY_PROFILES.includes(value)) fail(ERROR_CODES.INVALID_ARGUMENT, `${name} must be one of: ${CAPABILITY_PROFILES.join(", ")}`);
 };
@@ -45,9 +54,16 @@ const preservedStageResult = (record) => stageResult(record)
 const appendHistory = (bodyText, heading, entry) => `${bodyText.trimEnd()}${bodyText.includes(`\n## ${heading}\n`) ? "" : `\n\n## ${heading}\n`}\n- ${entry}\n`;
 const automaticFinishAllowed = (storage, workspace) => /(?:^|\n)AUTO_STAGE_FINISH:\s*allowed\s*$/mi.test(storage.readStage(workspace, "01").data.prompt || "");
 const resumeConfirmationRequired = (prompt) => /(?:^|\r?\n)RESUME_CONFIRMATION: required(?=\r?\n|$)/.test(prompt || "");
-const startupWorkflowPolicy = () => ({
+const startupWorkflowPolicy = (commitMode = { mode: "manual" }) => ({
   mode: "startup",
-  guidance: [
+  guidance: commitMode.mode === "per_item" ? [
+    "A shared dirty worktree and concurrent stages are expected; stages do not own files or commits.",
+    "Before each direct commit or candidate fallback, read the effective commit mode again. Proceed only while per_item remains effective; this is an agent policy preflight, not atomic Git enforcement.",
+    "Inspect pending candidates related to this stage, then assess direct publication of the explicit Current-item patch first.",
+    "Only a ready exact candidate explicitly related to this stage may substitute when direct publication is unsafe but the patch is separable. Shared foundation and integration candidates do not satisfy Current completion.",
+    "After a direct commit, reconcile any stale related candidate intent before completing Current.",
+    "A true patch or merge conflict, failed required verification, or incoherent boundary is a blocker; record it and do not complete Current.",
+  ] : [
     "A shared dirty worktree and concurrent stages are expected; stages do not own files or commits.",
     "Capture ready work promptly as an explicit commit candidate while unrelated work remains in progress.",
     "Once a coherent commit intent exists, create or refresh its draft candidate before switching stages or handing off so pending publication remains visible in related stage context.",
@@ -74,6 +90,10 @@ const executionInstruction = (record) => {
     ? `\nQueued checklist items: ${execution.queued.map((item) => item.text).join(" | ")}`
     : "\nQueued checklist items: none";
   return `\n\nCurrent stage execution state:${current}${queued}\n${JSON.stringify(execution, null, 2)}\nTreat this bounded stage-local ledger as the current operational checkpoint. Work only on the Current checklist item by default. Do not combine Queued items into the same change set unless the user explicitly asks. Update it after meaningful scope changes, decisions, substantial work, blockers, or verification changes, and before handoff; do not update it for trivial tool calls.`;
+};
+const commitModeInstruction = (commitMode) => {
+  if (commitMode.mode !== "per_item") return "";
+  return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. This is an agent policy preflight, not atomic Git enforcement. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it before complete-current. Candidate publication remains separate. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
 };
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
 const assertNoSymlinkPath = (file) => { let current = path.parse(file).root; for (const part of file.slice(current.length).split(path.sep).filter(Boolean)) { current = path.join(current, part); try { if (fs.lstatSync(current).isSymbolicLink()) fail(ERROR_CODES.STORAGE_ERROR, `Symlink path component is not supported: ${current}`); } catch (error) { if (error.code !== "ENOENT") throw error; break; } } };
@@ -149,7 +169,7 @@ export class WorkContext {
       .filter((entry) => entry.isDirectory() && /^\d{6}$/.test(entry.name))
       .map((entry) => {
         const data = this.storage.readWorkspace(entry.name).data;
-        return { ...data, mode: workspaceMode(data) };
+        return { ...data, mode: workspaceMode(data), commit_mode: workspaceCommitMode(data) };
       });
     return { ok: true, data };
   }
@@ -178,7 +198,7 @@ export class WorkContext {
     };
     for (const stage of ids) visit(stage);
     const workspaceData = this.storage.readWorkspace(workspace).data;
-    return { ok: true, data: { workspace, title: workspaceData.title, status: workspaceData.status, mode: workspaceMode(workspaceData), stages, sessions: reduceSessions(this.storage.readEvents()).filter((session) => session.workspace === workspace) } };
+    return { ok: true, data: { workspace, title: workspaceData.title, status: workspaceData.status, mode: workspaceMode(workspaceData), commit_mode: workspaceCommitMode(workspaceData), stages, sessions: reduceSessions(this.storage.readEvents()).filter((session) => session.workspace === workspace) } };
   }
 
   finishWorkspace(workspace) {
@@ -247,7 +267,7 @@ export class WorkContext {
       const now = new Date().toISOString();
       if (fs.existsSync(this.storage.workspaceDir(workspace))) fail(ERROR_CODES.CONFLICT, "Workspace already exists");
       fs.mkdirSync(path.join(this.storage.workspaceDir(workspace), "stages"), { recursive: true });
-      this.storage.writeMarkdown(this.storage.workspaceFile(workspace), { schema: 1, workspace, title: title.trim(), status: "in_progress", mode, created_at: now, updated_at: now, tracker_links: [] }, body(title));
+      this.storage.writeMarkdown(this.storage.workspaceFile(workspace), { schema: 1, workspace, title: title.trim(), status: "in_progress", mode, commit_mode: "manual", created_at: now, updated_at: now, tracker_links: [] }, body(title));
       const planningGoal = "Clarify the work goal and constraints";
       const planningPrompt = "Diagnose and plan the task without functional changes. Planning stage 01 is a continuously available coordination surface, never a prerequisite gate: do not make implementation, research, review, or other working stages depend on it. Discuss possible solutions, record durable workspace-wide facts, decisions, constraints, important files, and risks through explicit knowledge operations, and decompose the work into the following stages. For each new implementation stage, write a separate detailed prompt with local context, concrete actions, constraints, completion criteria, and the expected result; do not duplicate shared knowledge that every stage receives in resume.context.workspace_knowledge. Ask clarifying questions only when genuinely blocked. Stages must remain in progress until the user explicitly requests stage finish. If the user explicitly agrees to automatic completion for this workspace, add the exact standalone line AUTO_STAGE_FINISH: allowed to this Planning-stage prompt.";
       this.storage.writeMarkdown(this.storage.stageFile(workspace, "01"), { schema: 1, workspace, stage: "01", title: "Planning", status: "in_progress", goal: planningGoal, prompt: planningPrompt, depends_on: [], owner: actor(this.options), created_at: now, updated_at: now, tracker_links: [] }, body("Planning", planningGoal, planningPrompt));
@@ -259,7 +279,8 @@ export class WorkContext {
        generateProjections(this.storage);
       return this.result({
         workspace,
-        mode,
+          mode,
+          commit_mode: "manual",
         stage: "01",
         session_id: sessionId,
         ordinal: "01/01",
@@ -312,6 +333,30 @@ export class WorkContext {
       generateProjections(this.storage);
       return this.result({ workspace, mode }, [workspace]);
     });
+  }
+
+  setWorkspaceCommitMode(workspace, commitMode) {
+    workspace = normalizeWorkspaceId(workspace);
+    assertCommitMode(commitMode, "commitMode");
+    return this.transact(`workspace-${workspace}`, () => {
+      const record = this.storage.readWorkspace(workspace);
+      if (workspaceCommitMode(record.data) === commitMode && record.data.commit_mode === commitMode) return this.result({ workspace, commit_mode: commitMode }, []);
+      record.data.commit_mode = commitMode;
+      record.data.updated_at = new Date().toISOString();
+      this.storage.writeMarkdown(this.storage.workspaceFile(workspace), record.data, record.body);
+      generateProjections(this.storage);
+      return this.result({ workspace, commit_mode: commitMode }, [workspace]);
+    });
+  }
+
+  readEffectiveCommitMode(workspace, stage) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    this.storage.assertNoSymlinks();
+    const workspaceRecord = this.storage.readWorkspace(workspace).data;
+    const stageRecord = this.storage.readStage(workspace, stage).data;
+    const effective = effectiveCommitMode(workspaceRecord, stageRecord);
+    return { ok: true, data: { workspace, stage, mode: effective.mode, source: effective.source } };
   }
 
   candidates() { return new CandidateStore(this); }
@@ -435,7 +480,8 @@ export class WorkContext {
       const previousResult = preservedStageResult(stageRecord);
        const workspaceRecord = this.storage.readWorkspace(workspace).data;
        const workspaceTitle = workspaceRecord.title;
-       const workflowPolicy = workspaceMode(workspaceRecord) === "startup" && options.opencodeSessionId ? startupWorkflowPolicy() : null;
+        const commitMode = effectiveCommitMode(workspaceRecord, stageRecord.data);
+        const workflowPolicy = workspaceMode(workspaceRecord) === "startup" && options.opencodeSessionId ? startupWorkflowPolicy(commitMode) : null;
        const pendingCandidates = workflowPolicy ? this.candidates().activeProjection(workspace).by_stage[stage] || null : null;
        const deliveryContext = stage === "01" ? this.deliveries().projection(workspace) : null;
        const hasDeliveryContext = deliveryContext && (deliveryContext.committed.count || deliveryContext.environments.length || deliveryContext.unavailable);
@@ -463,7 +509,8 @@ export class WorkContext {
             goal: stageRecord.data.goal || stageRecord.data.title,
             scope: stageRecord.data.prompt || null,
             previous_result: previousResult,
-            previous_session_summary: previousSessionSummary,
+             previous_session_summary: previousSessionSummary,
+              commit_mode: commitMode,
               ...(execution ? { execution_state: executionReadModel(execution) } : {}),
              ...(recommendations ? { capability_profiles: recommendations } : {}),
           },
@@ -471,7 +518,8 @@ export class WorkContext {
             essence: stageRecord.data.goal || stageRecord.data.title,
             previous: previousSessionSummary || previousResult || "No previous progress was recorded.",
             now: hasPrompt ? stageRecord.data.prompt : "First clarify the task and work plan with the user.",
-            workspace_knowledge: workspaceKnowledge,
+             workspace_knowledge: workspaceKnowledge,
+              commit_mode: commitMode,
               ...(execution ? { execution_state: executionReadModel(execution) } : {}),
              ...(recommendations ? { capability_profiles: recommendations } : {}),
             ...(pendingCandidates ? { pending_candidates: pendingCandidates } : {}),
@@ -480,9 +528,9 @@ export class WorkContext {
              lifecycle: { automatic_finish_allowed: automaticFinish },
           },
           next_action: hasPrompt ? confirmationRequired ? "await_confirmation" : "start_work" : "ask_questions",
-          instruction: `${hasPrompt
-             ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${stage === "01" ? deliveryPlanningInstruction : ""}`
-            : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.`}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
+           instruction: `${hasPrompt
+              ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${stage === "01" ? deliveryPlanningInstruction : ""}`
+             : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.`}${commitModeInstruction(commitMode)}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
         },
       }, [workspace, stage]);
     });
@@ -557,6 +605,27 @@ export class WorkContext {
         generateProjections(this.storage);
       }
       return this.result({ workspace, stage, capability_profiles: capabilityData(this.storage, record.data) }, changed ? [workspace, stage] : []);
+    });
+  }
+
+  setStageCommitMode(workspace, stage, commitMode) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    if (commitMode !== null) assertCommitMode(commitMode, "commitMode");
+    return this.transact(`stage-${workspace}-${stage}`, () => {
+      const workspaceRecord = this.storage.readWorkspace(workspace).data;
+      const record = this.storage.readStage(workspace, stage);
+      let changed = false;
+      if (commitMode === null) {
+        if (record.data.commit_mode !== undefined) { delete record.data.commit_mode; changed = true; }
+      } else if (record.data.commit_mode !== commitMode) { record.data.commit_mode = commitMode; changed = true; }
+      if (changed) {
+        record.data.updated_at = new Date().toISOString();
+        this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), record.data, record.body);
+        generateProjections(this.storage);
+      }
+      const effective = effectiveCommitMode(workspaceRecord, record.data);
+      return this.result({ workspace, stage, commit_mode: record.data.commit_mode || null, effective_commit_mode: effective.mode, commit_mode_source: effective.source }, changed ? [workspace, stage] : []);
     });
   }
 
@@ -1049,8 +1118,8 @@ export class WorkContext {
   help(command = "") {
     return this.result({
       command,
-      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
-       note: "execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
+      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|workspace commit-mode|stage commit-mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
+       note: "Workspace commit mode is manual or per_item; stages may override or clear to inherit it. Read the effective mode immediately before each direct commit or candidate fallback because this agent-policy preflight is not atomic Git enforcement. Per-item mode authorizes commits only for explicit coherent Current-item boundaries and does not make complete-current perform Git work. Execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
     }, []);
   }
 

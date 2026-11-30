@@ -1,0 +1,122 @@
+{
+  "schema": 2,
+  "workspace": "000028",
+  "stage": "04",
+  "revision": 8,
+  "created_at": "2026-11-30T17:10:43.707Z",
+  "updated_at": "2026-11-30T17:40:31.013Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "3efbeb0f-31cc-4aa2-95c5-7157b81dc5c3",
+        "text": "Add configurable workspace commit mode with optional stage override and deterministic effective resolution."
+      },
+      {
+        "id": "07b183f9-11fe-4ee7-a4a7-11c7173fc09e",
+        "text": "Integrate per-item publication with checklist completion without weakening Git safety."
+      },
+      {
+        "id": "c3ae435b-9715-40de-9358-04f801438269",
+        "text": "Expose commit mode in the agreed compact TUI layout and update authoritative contracts."
+      },
+      {
+        "id": "a2033492-36a7-4014-9b17-5c92f669631d",
+        "text": "Release the verified checklist commit-mode feature through npm Trusted Publishing."
+      }
+    ],
+    "completed": [
+      {
+        "id": "7b7f5623-26b4-4541-8625-29a7d4fafe94",
+        "text": "Inspect persistence, tool schemas, checklist completion, Git publication, candidate fallback, and TUI contracts."
+      },
+      {
+        "id": "b7302536-c28e-4243-af6a-96f914a91b3b",
+        "text": "Define the storage and authorization contract."
+      },
+      {
+        "id": "6afce06d-a4e3-4ea7-b58a-f93ac7ac87c6",
+        "text": "Implement behavior, documentation, and focused tests."
+      },
+      {
+        "id": "44c2db6e-7324-4242-a338-33a511c289ec",
+        "text": "Run targeted and broader verification, then independently review the change."
+      }
+    ],
+    "remaining": [
+      {
+        "id": "a5d17a11-0197-45d5-a65d-92af0da0ac77",
+        "text": "Commit the implementation, bump the pre-1.0 minor version, publish through the tagged GitHub Actions workflow, and verify npm latest."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "df78398c-7089-40f3-b9bc-762af69f868f",
+        "text": "Global and legacy default remains manual."
+      },
+      {
+        "id": "e8499cca-0f80-4f77-93e4-ce83bf24a4ca",
+        "text": "Workspace policy appears beside workflow mode; Attention renders on the following line."
+      },
+      {
+        "id": "bb827d35-1f92-41cb-a23f-25f793a7ef2e",
+        "text": "Stage details show commit policy only for a stage override."
+      },
+      {
+        "id": "27f48abe-cb67-47fe-8671-f4c7b1e37b4b",
+        "text": "True Git conflicts remain blockers; candidates may only represent safely separable work where candidate workflow is available."
+      },
+      {
+        "id": "6b310b97-b72c-451e-a776-1e7b55fc5514",
+        "text": "Commit mode is an agent execution policy and persistent authorization, not implicit Git side effects inside the ledger-only complete-current operation."
+      },
+      {
+        "id": "fb306c13-bd5f-49d4-954c-c886abec667f",
+        "text": "The initial modes are manual and per_item; coherent batching is deferred until it has distinct requirements."
+      },
+      {
+        "id": "46f801a1-cb27-4f5b-99e9-c8321138c25b",
+        "text": "In per_item mode the agent must establish an explicit item patch boundary, run relevant verification, then publish before completing Current. A ready exact candidate may satisfy publication only in startup mode when direct publication is unsafe but the patch remains separable."
+      },
+      {
+        "id": "a59171f4-935c-472b-a4aa-d280210a3d39",
+        "text": "Workspace metadata stores the inherited default; stage metadata stores only an optional override. Resume exposes the effective mode and source."
+      },
+      {
+        "id": "4930ab2b-b110-4818-8ef0-ed41480d37c3",
+        "text": "Effective-mode revalidation is an immediate agent-policy preflight rather than an atomic Git authorization guard; the residual race is documented."
+      },
+      {
+        "id": "d301e4db-abf8-4a49-ba77-cf0671b2fd12",
+        "text": "The existing `/commited` operation remains limited to user-created commit acknowledgement and is not required for agent-created per-item commits."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "954972d4-79a5-41c0-a9a4-e8826044a815",
+        "text": "`npm test`: 361 passed, 2 skipped."
+      },
+      {
+        "id": "d8800d28-08ee-45c4-8e97-2682d5394574",
+        "text": "`npm run test:tui`: 112 passed."
+      },
+      {
+        "id": "38d7a44f-a7fd-418c-ad8d-1ceb182eedc4",
+        "text": "Focused core, installer, and integration suite: 89 passed."
+      },
+      {
+        "id": "3cd1ea38-314e-44ee-ab61-0f39a81e6d98",
+        "text": "`npm run check:language`: passed."
+      },
+      {
+        "id": "554aca73-67db-435f-bf8a-e8e7df9412c5",
+        "text": "`git diff --check`: passed."
+      },
+      {
+        "id": "75c450bc-583d-4aa4-9808-c4b390004836",
+        "text": "Independent deep review completed with no unresolved findings."
+      }
+    ]
+  }
+}

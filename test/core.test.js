@@ -56,6 +56,47 @@ test("workspace mode defaults safely for legacy records and can be changed expli
   } finally { removeRoot(root); }
 });
 
+test("checklist commit mode defaults, overrides, clears, and preserves legacy records", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Commit mode workspace", { workspace: "999988", sessionId: "planning" });
+    context.handoff("999988", "01", "planning");
+    context.addStage("999988", "Implementation", { prompt: "Implement and verify the change." });
+
+    const workspace = context.storage.readWorkspace("999988");
+    const stage = context.storage.readStage("999988", "02");
+    assert.equal(workspace.data.commit_mode, "manual");
+    assert.equal(stage.data.commit_mode, undefined);
+    assert.equal(context.listWorkspaces().data.find((item) => item.workspace === "999988").commit_mode, "manual");
+
+    assert.deepEqual(context.setWorkspaceCommitMode("999988", "per_item").data, { workspace: "999988", commit_mode: "per_item" });
+    assert.deepEqual(context.readEffectiveCommitMode("999988", "02").data, { workspace: "999988", stage: "02", mode: "per_item", source: "workspace" });
+    assert.deepEqual(context.setStageCommitMode("999988", "02", "manual").data, { workspace: "999988", stage: "02", commit_mode: "manual", effective_commit_mode: "manual", commit_mode_source: "stage" });
+    assert.deepEqual(context.setStageCommitMode("999988", "02", null).data, { workspace: "999988", stage: "02", commit_mode: null, effective_commit_mode: "per_item", commit_mode_source: "workspace" });
+    assert.equal(context.storage.readStage("999988", "02").data.commit_mode, undefined);
+    assert.throws(() => context.setWorkspaceCommitMode("999988", "coherent"), (error) => error.code === ERROR_CODES.INVALID_ARGUMENT);
+    assert.throws(() => context.setStageCommitMode("999988", "02", "coherent"), (error) => error.code === ERROR_CODES.INVALID_ARGUMENT);
+
+    delete workspace.data.commit_mode;
+    context.storage.writeMarkdown(context.storage.workspaceFile("999988"), workspace.data, workspace.body);
+    delete stage.data.commit_mode;
+    context.storage.writeMarkdown(context.storage.stageFile("999988", "02"), stage.data, stage.body);
+    assert.equal(context.listStages("999988").data.commit_mode, "manual");
+    assert.equal(context.storage.readWorkspace("999988").data.commit_mode, undefined);
+    assert.equal(context.storage.readStage("999988", "02").data.commit_mode, undefined);
+
+    workspace.data.commit_mode = "coherent";
+    context.storage.writeMarkdown(context.storage.workspaceFile("999988"), workspace.data, workspace.body);
+    assert.throws(() => context.storage.readWorkspace("999988"), (error) => error.code === ERROR_CODES.STORAGE_ERROR);
+    workspace.data.commit_mode = "manual";
+    context.storage.writeMarkdown(context.storage.workspaceFile("999988"), workspace.data, workspace.body);
+    stage.data.commit_mode = "coherent";
+    context.storage.writeMarkdown(context.storage.stageFile("999988", "02"), stage.data, stage.body);
+    assert.throws(() => context.storage.readStage("999988", "02"), (error) => error.code === ERROR_CODES.STORAGE_ERROR);
+  } finally { removeRoot(root); }
+});
+
 test("multiple workspaces can share an OpenCode session ID", () => {
   const root = makeRoot();
   try {
@@ -210,12 +251,14 @@ test("resume returns the saved prompt and a continuation summary", () => {
       scope: "Implement the feature and add regression coverage.",
       previous_result: null,
       previous_session_summary: null,
+      commit_mode: { mode: "manual", source: "workspace" },
     });
     assert.deepEqual(first.data.resume.context, {
       essence: "Ship a reliable user-facing feature",
       previous: "No previous progress was recorded.",
       now: "Implement the feature and add regression coverage.",
       workspace_knowledge: [],
+      commit_mode: { mode: "manual", source: "workspace" },
       lifecycle: { automatic_finish_allowed: false },
     });
 
@@ -232,6 +275,49 @@ test("resume returns the saved prompt and a continuation summary", () => {
   } finally {
     removeRoot(root);
   }
+});
+
+test("per-item resume policy authorizes bounded commits without changing ledger completion", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Per-item workspace", { workspace: "999984", sessionId: "planning", mode: "startup" });
+    context.handoff("999984", "01", "planning");
+    context.addStage("999984", "Implementation", { prompt: "Implement and verify the change." });
+    context.setWorkspaceCommitMode("999984", "per_item");
+    context.startSession("999984", "02", { sessionId: "implementation-1" });
+    context.replaceStageExecution("999984", "02", "implementation-1", 0, { remaining: ["Implement change"], scope: [], completed: [], decisions: [], blockers: [], verification: ["Run focused tests"] });
+    context.handoff("999984", "02", "implementation-1");
+    const resumed = context.startSession("999984", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation" });
+
+    assert.deepEqual(resumed.data.resume.context.commit_mode, { mode: "per_item", source: "workspace" });
+    assert.match(resumed.data.resume.instruction, /explicit patch boundary/);
+    assert.match(resumed.data.resume.instruction, /read_effective_commit_mode/);
+    assert.match(resumed.data.resume.instruction, /create it before complete-current/);
+    assert.match(resumed.data.resume.instruction, /Only a ready exact candidate explicitly related to this stage/);
+    assert.match(resumed.data.resume.instruction, /Shared foundation and integration candidates do not satisfy Current completion/);
+    assert.match(resumed.data.resume.instruction, /do not complete Current/);
+    context.setWorkspaceCommitMode("999984", "manual");
+    assert.deepEqual(context.readEffectiveCommitMode("999984", "02").data, { workspace: "999984", stage: "02", mode: "manual", source: "workspace" });
+    const completed = context.completeCurrentExecution("999984", "02", "implementation", 1);
+    assert.equal(completed.data.completed[0], "Implement change");
+  } finally { removeRoot(root); }
+});
+
+test("promptless per-item resume retains questions-first behavior and commit preflight policy", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Promptless policy", { workspace: "999962", sessionId: "planning" });
+    context.handoff("999962", "01", "planning");
+    context.addStage("999962", "Implementation");
+    context.setWorkspaceCommitMode("999962", "per_item");
+    const resumed = context.startSession("999962", "02", { sessionId: "implementation" });
+
+    assert.equal(resumed.data.resume.next_action, "ask_questions");
+    assert.match(resumed.data.resume.instruction, /Do not inspect or modify application code yet/);
+    assert.match(resumed.data.resume.instruction, /read_effective_commit_mode/);
+  } finally { removeRoot(root); }
 });
 
 test("resume exposes startup policy only to associated OpenCode sessions", () => {
