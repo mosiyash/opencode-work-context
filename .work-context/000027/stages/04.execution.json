@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000027",
   "stage": "04",
-  "revision": 9,
+  "revision": 10,
   "created_at": "2026-11-23T06:49:10.973Z",
-  "updated_at": "2026-11-27T12:21:11.406Z",
+  "updated_at": "2026-11-27T15:57:42.267Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -91,15 +91,14 @@
       },
       {
         "id": "b6342c85-7739-4738-95d6-205a2ab05269",
-        "text": "The shared package is pinned in consumers through an immutable public HTTPS tarball for commit 799a4756dc645f22d56f3e4f0fa18ec5b9f245b1 until an npm release is explicitly authorized"
-      }
-    ],
-    "blockers": [
+        "text": "Consumers use the published exact npm dependency opencode-capability-profiles 0.1.0"
+      },
       {
-        "id": "00f038f9-75d8-4b2c-8834-1b09df411bd6",
-        "text": "Relay npm audit reports 9 moderate dependency-tree findings; remediation is outside this extraction and may require separate dependency upgrades"
+        "id": "5f584f88-7d57-42b8-a45b-e801fb7f9123",
+        "text": "Relay audit findings remain a separate dependency-maintenance concern and do not block this completed extraction"
       }
     ],
+    "blockers": [],
     "verification": [
       {
         "id": "legacy-8b32101decb5f2b81a2eee21",
@@ -127,7 +126,7 @@
       },
       {
         "id": "27a37b7c-5393-422e-97c0-c0472fe7fc9e",
-        "text": "Shared package test suite passes: 11 tests"
+        "text": "Shared package test suite passes: 13 tests"
       },
       {
         "id": "63314cfd-5cb9-4d8e-acba-792d17c8a753",
@@ -139,7 +138,7 @@
       },
       {
         "id": "a8fdc8be-ebe7-4743-b962-9e1e0ff3d052",
-        "text": "Work Context full suite passes: 350 tests, 2 skipped, 0 failures"
+        "text": "Work Context full suite passes: 352 tests, 2 skipped, 0 failures"
       },
       {
         "id": "0199fd25-1f59-44ce-b4e0-43aef9152247",
@@ -147,7 +146,7 @@
       },
       {
         "id": "e6504643-f1d3-46d5-a7a2-9f81afffe6db",
-        "text": "Relay clean npm ci passes with the immutable HTTPS tarball dependency"
+        "text": "Relay clean npm ci passes with opencode-capability-profiles 0.1.0 from the npm registry"
       },
       {
         "id": "369dbc87-d0db-4fdf-b991-27d5da57816c",
@@ -155,11 +154,23 @@
       },
       {
         "id": "862c461c-2c64-49a4-acfb-08698c9b058b",
-        "text": "Relay package lock contains no git+ssh URL for opencode-capability-profiles"
+        "text": "Relay package lock resolves opencode-capability-profiles 0.1.0 from registry.npmjs.org"
       },
       {
         "id": "1e45f18d-2805-4d24-8869-bc2df3b8d511",
         "text": "Relay git diff check passes"
+      },
+      {
+        "id": "0d9ae6df-f289-4d32-a0b9-2787d5fd99bd",
+        "text": "opencode-capability-profiles 0.1.0 is published through OIDC and verified as npm latest"
+      },
+      {
+        "id": "5993d074-04b7-4bb6-b9ca-e0bdef351061",
+        "text": "opencode-work-context 0.12.0 is published through OIDC and verified as npm latest"
+      },
+      {
+        "id": "08ea1ccd-5401-4d30-8a45-6ba9bd4b1915",
+        "text": "Relay advisory integration is committed locally as 224f3e7"
       }
     ]
   }

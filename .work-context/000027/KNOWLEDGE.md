@@ -59,3 +59,13 @@ Repository-local commit-all is a mode-neutral two-phase operation built on integ
 - Sources: ["project-agent-relay report for tsn workspace 1 stage 76, run d111fc27-df36-40f2-8717-5e313b66fa06","opencode-work-context workspace 000027 stage 04 scope"]
 
 The opencode-capability-profiles extraction does not depend on TSN workspace 1 stage 76 and should proceed now. Stage 76 does not own capability-depth mappings, resolver behavior, or the capability-profiles installer. The shared package must establish its API and installation contract first; opencode-kit may later consume it as an external dependency for version and health diagnostics without duplicating installation behavior.
+
+## KC-0007: Capability profiles release and consumer versions
+
+- Kind: decision
+- Status: active
+- Created: 2026-11-27T15:57:05.114Z
+- Updated: 2026-11-27T15:57:05.114Z
+- Sources: ["npm registry verification for opencode-capability-profiles@0.1.0","GitHub Actions run 46020203694","npm registry verification for opencode-work-context@0.12.0","GitHub Actions run 46021090957","project-agent-relay commit report 224f3e7"]
+
+opencode-capability-profiles 0.1.0 is published to npm through GitHub Actions OIDC Trusted Publishing and is the latest dist-tag. opencode-work-context 0.12.0 is published and latest, with an exact dependency on opencode-capability-profiles 0.1.0. project-agent-relay remains a private 0.1.0 package with no release workflow; its advisory integration is committed locally as 224f3e7 and must not be published until a separate public-package and release-policy decision is made.
