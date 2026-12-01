@@ -424,6 +424,23 @@ test("controller ignores unlinked sessions and acknowledges a visible linked ses
   } finally { controller.dispose(); removeRoot(root); }
 });
 
+test("controller links attention to a legacy direct native session ID", async () => {
+  const root = makeRoot();
+  const api = { route: { current: { name: "home" } } };
+  const read = async () => ({ ok: true, data: { workspaces: [{
+    id: "000001",
+    stages: [{ id: "01", status: "in_progress" }],
+    sessions: [{ stage: "01", session_id: "oc-legacy", state: "active" }],
+  }] } });
+  const controller = createAttentionTuiController({ api, projectRoot: root, read });
+  try {
+    const result = await controller.handle(request("question.asked", "oc-legacy", "q-legacy"));
+    assert.equal(result.changed, true);
+    assert.equal(controller.attentionFor("oc-legacy").reason, "question");
+    assert.equal(controller.attentionForStage("000001", "01").count, 1);
+  } finally { controller.dispose(); removeRoot(root); }
+});
+
 test("terminal blur makes the current native session background until focus returns", async () => {
   const root = makeRoot();
   let focused = false;

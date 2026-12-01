@@ -1707,7 +1707,8 @@ test("session switcher ranks the current session, deduplicates native IDs, and s
     { workspace: { id: "000001", title: "First" }, session: { opencode_session_id: "oc-duplicate", state: "active", ordinal: 1 } },
     { workspace: { id: "000001", title: "First" }, session: { opencode_session_id: "oc-current", state: "closed", ordinal: 1 } },
     { workspace: { id: "000001", title: "First" }, session: { session_id: "oc-legacy", state: "active", ordinal: 3 } },
-    { workspace: { id: "000001", title: "First" }, session: { state: "active", ordinal: 4 } },
+    { workspace: { id: "000001", title: "First" }, session: { session_id: "internal-only", opencode_session_id: null, state: "active", ordinal: 4 } },
+    { workspace: { id: "000001", title: "First" }, session: { state: "active", ordinal: 5 } },
   ];
   const sorted = sortSessionSwitcherEntries(entries, "oc-current");
   assert.deepEqual(sorted.map(({ session }) => session.opencode_session_id || session.session_id), ["oc-current", "oc-legacy", "oc-duplicate"]);

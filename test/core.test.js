@@ -813,6 +813,9 @@ test("legacy direct native session IDs retain immutable stage affinity", () => {
   try {
     const context = WorkContext.open(root, { actor: "test" });
     context.createWorkspace("Legacy affinity", { workspace: "999914", sessionId: "oc-legacy" });
+    const legacyEvents = context.storage.readEvents();
+    delete legacyEvents[0].data.opencode_session_id;
+    fs.writeFileSync(context.storage.sessionFile(), `${legacyEvents.map(JSON.stringify).join("\n")}\n`);
     context.handoff("999914", "01", "oc-legacy");
     context.addStage("999914", "Stage B");
     const eventsBefore = context.storage.readEvents();
@@ -825,6 +828,24 @@ test("legacy direct native session IDs retain immutable stage affinity", () => {
     );
     assert.deepEqual(context.storage.readEvents(), eventsBefore);
     assert.equal(context.storage.readStage("999914", "02").data.status, "planned");
+  } finally { removeRoot(root); }
+});
+
+test("an active legacy direct session cannot be replaced by a repeated resume", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Legacy active", { workspace: "999917", sessionId: "oc-legacy" });
+    const legacyEvents = context.storage.readEvents();
+    delete legacyEvents[0].data.opencode_session_id;
+    fs.writeFileSync(context.storage.sessionFile(), `${legacyEvents.map(JSON.stringify).join("\n")}\n`);
+    const eventsBefore = context.storage.readEvents();
+    assert.throws(
+      () => context.startSession("999917", "01", { sessionId: "internal-new", opencodeSessionId: "oc-legacy", takeover: true }),
+      (error) => error.code === ERROR_CODES.ACTIVE_SESSION_EXISTS,
+    );
+    assert.deepEqual(context.storage.readEvents(), eventsBefore);
+    assert.equal(context.sessionById("oc-legacy").state, "active");
   } finally { removeRoot(root); }
 });
 

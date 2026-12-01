@@ -101,6 +101,7 @@ test("sessions without a native OpenCode association do not block targeted deliv
   try {
     writeSessions(directory, [started(), event("session.started", "000001", "02", 1, "internal-only", "test", { summary: "No native association", opencode_session_id: null })]);
     assert.equal(enqueueIntegrationNotice(directory, { workspace: "000001", stage: "01", candidate: "CC-000001", commitHash: "e".repeat(40), currentItemId }), true);
+    assert.equal(enqueueIntegrationNotice(directory, { workspace: "000001", stage: "02", candidate: "CC-000002", commitHash: "4".repeat(40), currentItemId }), false);
     assert.equal(consumeIntegrationNotices(directory, "oc-1").length, 1);
   } finally { remove(directory); }
 });

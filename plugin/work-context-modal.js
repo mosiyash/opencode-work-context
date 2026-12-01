@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readWorkContextSnapshot } from "../src/work-context-snapshot.js";
 import { normalizeStageId, normalizeWorkspaceId } from "../src/identifiers.js";
+import { nativeSessionId } from "../src/sessions.js";
 import { jsx } from "@opentui/solid/jsx-runtime";
 import { createSignal } from "solid-js";
 import { openStageSwitcher } from "./stage-switcher.js";
@@ -294,7 +295,7 @@ export const renderWorkContextModal = (controller, theme, runtime = { jsx }, { m
             capability && line(runtime, capability, { wrapMode: "word", fg: muted }),
             line(runtime, `Sessions  ${(selected.sessions || []).length}`, { fg: muted }),
             ...(selected.sessions || []).map((session) => {
-              const unread = controller.attention?.attentionFor?.(session.opencode_session_id);
+              const unread = controller.attention?.attentionFor?.(nativeSessionId(session));
                return line(runtime, `${unread ? `${attentionIndicatorText(unread)}  ` : ""}${session.state || "unknown"}  ${session.session_id || "unknown"}  stage ${session.stage || "-"}`, { wrapMode: "word", fg: muted });
             }),
           ] : []),
@@ -498,7 +499,7 @@ export const createWorkContextActionFlow = (api, { projectRoot, sessionId, read 
       { title: `State  ${session.state || "unknown"}`, value: "state", category: "Details", disabled: true },
       { title: `Summary  ${session.summary || "No summary"}`, value: "summary", category: "Details", disabled: true },
       { title: `Session  ${session.session_id}`, value: "session", category: "Details", disabled: true },
-      ...(session.opencode_session_id ? [{ title: `OpenCode  ${session.opencode_session_id}`, value: "opencode", category: "Details", disabled: true }] : []),
+      ...(nativeSessionId(session) ? [{ title: `OpenCode  ${nativeSessionId(session)}`, value: "opencode", category: "Details", disabled: true }] : []),
       ...(session.branch ? [{ title: `Branch  ${session.branch}`, value: "branch", category: "Details", disabled: true }] : []),
       ...(session.updated_at ? [{ title: `Updated  ${session.updated_at}`, value: "updated", category: "Details", disabled: true }] : []),
     ];
@@ -514,20 +515,20 @@ export const createWorkContextActionFlow = (api, { projectRoot, sessionId, read 
     const entries = loaded.workspaces.flatMap((workspace) => (workspace.sessions || []).map((session) => ({ workspace, session })));
     if (!entries.length) { toast("No sessions found"); return; }
     entries.sort((left, right) => {
-      const leftCurrent = left.session.opencode_session_id === sessionId || left.session.session_id === sessionId;
-      const rightCurrent = right.session.opencode_session_id === sessionId || right.session.session_id === sessionId;
+      const leftCurrent = nativeSessionId(left.session) === sessionId;
+      const rightCurrent = nativeSessionId(right.session) === sessionId;
       if (leftCurrent) return -1;
       if (rightCurrent) return 1;
-      const leftAttention = attentionForSession(api, left.session.opencode_session_id);
-      const rightAttention = attentionForSession(api, right.session.opencode_session_id);
+      const leftAttention = attentionForSession(api, nativeSessionId(left.session));
+      const rightAttention = attentionForSession(api, nativeSessionId(right.session));
       if (Boolean(leftAttention) !== Boolean(rightAttention)) return leftAttention ? -1 : 1;
       return (rank[left.session.state] ?? 9) - (rank[right.session.state] ?? 9)
         || String(right.session.updated_at || "").localeCompare(String(left.session.updated_at || ""));
     });
     const labels = { active: "Active", handed_off: "Handed off", abandoned: "Abandoned", closed: "Closed" };
     showSelect("Sessions", entries.map(({ workspace, session }) => {
-      const current = session.opencode_session_id === sessionId || session.session_id === sessionId;
-      const unread = attentionForSession(api, session.opencode_session_id);
+      const current = nativeSessionId(session) === sessionId;
+      const unread = attentionForSession(api, nativeSessionId(session));
       return {
          title: `${attentionIndicatorText(unread)} ${workspace.id} ${sessionOrdinal(session)}  ${session.summary || "Work session"} · ${workspace.title}`.trim(),
         description: `${unread ? `needs attention: ${attentionReasonText(unread.reason)} · ` : ""}${session.state || "unknown"} · ${session.session_id}`,

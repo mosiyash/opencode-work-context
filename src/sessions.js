@@ -15,7 +15,8 @@ export function reduceSessions(events) {
   }
   return [...sessions.values()];
 }
-export const nativeSessionId = (session) => session.opencode_session_id || session.session_id;
+export const nativeSessionId = (session) => session.opencode_session_id
+  || (!Object.hasOwn(session, "opencode_session_id") ? session.session_id : null);
 export const sessionsByOpenCodeId = (events, opencodeSessionId) => reduceSessions(events)
   .filter((session) => opencodeSessionId === null || opencodeSessionId === undefined || nativeSessionId(session) === opencodeSessionId);
 export const openCodeSessionAffinity = (events, opencodeSessionId) => sessionsByOpenCodeId(events, opencodeSessionId)[0] || null;

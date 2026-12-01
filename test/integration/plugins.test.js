@@ -8,6 +8,13 @@ import tools from "../../src/tool-definitions.js";
 import { event } from "../../src/sessions.js";
 import { createFixture, createSessionHost } from "../helpers/integration.js";
 
+const rewriteStartedSessionAsLegacy = (context, sessionId) => {
+  const events = context.storage.readEvents();
+  const started = events.find((item) => item.event === "session.started" && item.session_id === sessionId);
+  delete started.data.opencode_session_id;
+  fs.writeFileSync(context.storage.sessionFile(), `${events.map(JSON.stringify).join("\n")}\n`);
+};
+
 test("new OpenCode session resumes a stage and updates its session title", async () => {
   const fixture = createFixture();
   try {
@@ -504,6 +511,7 @@ test("create tool preserves legacy direct-ID affinity without rebinding", async 
   const fixture = createFixture();
   try {
     fixture.context.createWorkspace("Legacy workspace", { workspace: "999915", sessionId: "oc-legacy" });
+    rewriteStartedSessionAsLegacy(fixture.context, "oc-legacy");
     fixture.context.handoff("999915", "01", "oc-legacy");
     const executeContext = { directory: fixture.root, worktree: fixture.root, sessionID: "oc-legacy", metadata: async () => {} };
 
@@ -519,6 +527,7 @@ test("active-session tools target a resumed legacy affinity continuation", async
   try {
     const { context, root } = fixture;
     context.createWorkspace("Legacy continuation", { workspace: "999916", sessionId: "oc-legacy" });
+    rewriteStartedSessionAsLegacy(context, "oc-legacy");
     context.handoff("999916", "01", "oc-legacy");
     context.startSession("999916", "01", { sessionId: "internal-resumed", opencodeSessionId: "oc-legacy" });
     const executeContext = { directory: root, worktree: root, sessionID: "oc-legacy", metadata: async () => {} };

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { loadConfig } from "../src/storage.js";
 import { readWorkContextSnapshot } from "../src/work-context-snapshot.js";
+import { nativeSessionId } from "../src/sessions.js";
 import { createGlobalAttentionChannel } from "./global-attention.js";
 import { createAttentionActivator } from "./attention-activation.js";
 import { createDesktopNotifier } from "./notifier.js";
@@ -293,13 +294,13 @@ const currentSessionId = (api) => api?.route?.current?.name === "session"
   ? api.route.current.params?.sessionID || api.route.current.params?.sessionId || api.route.current.params?.session_id
   : undefined;
 const linkedSessionIds = (snapshot) => new Set((snapshot?.data?.workspaces || []).flatMap((workspace) =>
-  (workspace.sessions || []).map((session) => session.opencode_session_id).filter(Boolean)));
+  (workspace.sessions || []).map(nativeSessionId).filter(Boolean)));
 const visibleSessionRecords = (snapshot, sessionId) => (snapshot?.workspaces || []).flatMap((workspace) => {
   const visibleStages = new Set((workspace.stages || [])
     .filter((stage) => stage.status !== "archived")
     .map((stage) => stage.id));
   return (workspace.sessions || [])
-    .filter((session) => session.opencode_session_id === sessionId && visibleStages.has(session.stage))
+    .filter((session) => nativeSessionId(session) === sessionId && visibleStages.has(session.stage))
     .map((session) => ({ workspace, session }));
 });
 const activeVisibleSessionRecords = (snapshot, sessionId) => visibleSessionRecords(snapshot, sessionId)

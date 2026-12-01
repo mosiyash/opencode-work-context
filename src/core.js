@@ -545,7 +545,7 @@ export class WorkContext {
       if (current) {
         const canTakeOver = options.takeover
           && current.session_id !== sessionId
-          && current.opencode_session_id !== options.opencodeSessionId;
+          && nativeSessionId(current) !== options.opencodeSessionId;
         if (!canTakeOver) fail(ERROR_CODES.ACTIVE_SESSION_EXISTS, "Stage already has an active session");
         this.writeEvents([event("session.handed_off", workspace, stage, current.ordinal, current.session_id, actor(this.options), { reason: "resumed in a new OpenCode session" })]);
       }
