@@ -746,7 +746,7 @@ test("an associated OpenCode session cannot be rebound to another stage", () => 
           current_stage_session_id: "internal-a",
           requested_workspace: "999994",
           requested_stage: "02",
-          next_action: "Open a separate OpenCode session for the requested stage, or explicitly hand off or close the current stage before resuming it here.",
+          next_action: "Open a separate OpenCode session for the requested stage. Handoff, close, finish, abandon, and archive do not transfer this session's stage affinity.",
         });
         return true;
       },
@@ -759,17 +759,52 @@ test("an associated OpenCode session cannot be rebound to another stage", () => 
     assert.equal(context.sessionById("internal-b"), null);
 
     context.handoff("999994", "01", "internal-a");
-    const resumed = context.startSession("999994", "02", { sessionId: "internal-b", opencodeSessionId: "oc-current", takeover: true });
+    assert.throws(
+      () => context.startSession("999994", "02", { sessionId: "internal-b", opencodeSessionId: "oc-current", takeover: true }),
+      (error) => error.code === ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED,
+    );
+    assert.equal(context.sessionById("internal-b"), null);
+
+    const continued = context.startSession("999994", "01", { sessionId: "internal-a-continued", opencodeSessionId: "oc-current", takeover: true });
+    assert.equal(continued.data.stage, "01");
+    context.handoff("999994", "01", "internal-a-continued");
+    const resumed = context.startSession("999994", "02", { sessionId: "internal-b", opencodeSessionId: "oc-stage-b", takeover: true });
     assert.equal(resumed.data.stage, "02");
     assert.equal(context.sessionById("internal-b").state, "active");
 
     assert.throws(
-      () => context.startSession("999994", "02", { sessionId: "internal-b-duplicate", opencodeSessionId: "oc-current", takeover: true }),
+      () => context.startSession("999994", "02", { sessionId: "internal-b-duplicate", opencodeSessionId: "oc-stage-b", takeover: true }),
       (error) => error.code === ERROR_CODES.ACTIVE_SESSION_EXISTS,
     );
     assert.equal(context.storage.readEvents().filter((item) => item.event === "session.started" && item.stage === "02").length, 1);
   } finally {
     removeRoot(root);
+  }
+});
+
+test("terminal lifecycle states do not transfer OpenCode session affinity", () => {
+  const lifecycles = ["close", "abandon", "finish", "force-close"];
+  for (const [index, lifecycle] of lifecycles.entries()) {
+    const root = makeRoot();
+    try {
+      const workspace = `9999${String(10 + index).padStart(2, "0")}`;
+      const context = WorkContext.open(root, { actor: "test" });
+      context.createWorkspace(`${lifecycle} affinity`, { workspace, sessionId: "internal-a", opencodeSessionId: "oc-current" });
+      context.addStage(workspace, "Stage B");
+      if (lifecycle === "close") context.closeSession(workspace, "01", "internal-a");
+      if (lifecycle === "abandon") context.abandon(workspace, "01", "internal-a");
+      if (lifecycle === "finish") context.finish(workspace, "01", "internal-a", { knowledgeReview: "none" });
+      if (lifecycle === "force-close") context.forceCloseSession(workspace, "01", "internal-a", "stale session", "FORCE_CLOSE");
+
+      const eventsBefore = context.storage.readEvents();
+      assert.throws(
+        () => context.startSession(workspace, "02", { sessionId: "internal-b", opencodeSessionId: "oc-current", takeover: true }),
+        (error) => error.code === ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED,
+        lifecycle,
+      );
+      assert.deepEqual(context.storage.readEvents(), eventsBefore, lifecycle);
+      assert.equal(context.storage.readStage(workspace, "02").data.status, "planned", lifecycle);
+    } finally { removeRoot(root); }
   }
 });
 

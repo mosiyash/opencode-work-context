@@ -106,6 +106,35 @@ test("snapshots consistently diagnose cross-workspace split-brain OpenCode sessi
   } finally { removeRoot(root); }
 });
 
+test("a later active association cannot replace an earlier terminal OpenCode session affinity", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Original affinity", { workspace: "999967", sessionId: "internal-original", opencodeSessionId: "oc-conflicted" });
+    context.handoff("999967", "01", "internal-original");
+    context.createWorkspace("Incorrect workspace", { workspace: "999966", sessionId: "other-planning" });
+    context.handoff("999966", "01", "other-planning");
+    context.addStage("999966", "Incorrect active association");
+    context.writeEvents([event("session.started", "999966", "02", 1, "internal-incorrect", "test", { summary: "incorrect association", opencode_session_id: "oc-conflicted" })]);
+
+    const diagnostic = context.diagnoseSessionAssociations("oc-conflicted").data;
+    assert.equal(diagnostic.status, "conflict");
+    assert.equal(diagnostic.findings[0].presumed_original_association.workspace, "999967");
+    assert.deepEqual(diagnostic.findings[0].conflicting_associations.map(({ workspace, stage }) => [workspace, stage]), [["999966", "02"]]);
+    const snapshot = readStagesSnapshot({ projectRoot: root, sessionId: "oc-conflicted" });
+    assert.equal(snapshot.data.workspace.id, "999967");
+    assert.equal(snapshot.data.currentStage, "01");
+
+    context.handoff("999966", "02", "internal-incorrect");
+    assert.equal(context.diagnoseSessionAssociations("oc-conflicted").data.status, "ok");
+    assert.equal(context.startSession("999967", "01", { sessionId: "internal-restored", opencodeSessionId: "oc-conflicted" }).data.stage, "01");
+    assert.throws(
+      () => context.startSession("999966", "02", { sessionId: "internal-rebound", opencodeSessionId: "oc-conflicted" }),
+      (error) => error.code === "CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED",
+    );
+  } finally { removeRoot(root); }
+});
+
 test("snapshot selects workspace and current stage by OpenCode session ID", () => {
   const root = makeRoot();
   try {

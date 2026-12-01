@@ -1,4 +1,4 @@
-import { reduceSessions } from "./sessions.js";
+import { sessionsByOpenCodeId } from "./sessions.js";
 import { ERROR_CODES } from "./errors.js";
 
 export const SESSION_ASSOCIATION_SPLIT_BRAIN = ERROR_CODES.SESSION_ASSOCIATION_SPLIT_BRAIN;
@@ -12,33 +12,40 @@ const association = (session) => ({
 
 export function diagnoseSessionAssociations(events, opencodeSessionId = null) {
   const groups = new Map();
-  for (const session of reduceSessions(events)) {
-    if (session.state !== "active" || !session.opencode_session_id) continue;
-    if (opencodeSessionId && session.opencode_session_id !== opencodeSessionId) continue;
+  for (const session of sessionsByOpenCodeId(events, opencodeSessionId)) {
+    if (!session.opencode_session_id) continue;
     const grouped = groups.get(session.opencode_session_id) || [];
     grouped.push(session);
     groups.set(session.opencode_session_id, grouped);
   }
 
-  const findings = [...groups.entries()]
-    .filter(([, sessions]) => sessions.length > 1)
-    .map(([nativeSessionId, sessions]) => ({
+  const findings = [...groups.entries()].flatMap(([nativeSessionId, sessions]) => {
+    const original = sessions[0];
+    const active = sessions.filter((session) => session.state === "active");
+    const activeAtAffinity = active.filter((session) => session.workspace === original.workspace && session.stage === original.stage);
+    const conflicting = [
+      ...active.filter((session) => session.workspace !== original.workspace || session.stage !== original.stage),
+      ...activeAtAffinity.slice(1),
+    ];
+    if (!conflicting.length) return [];
+    return [{
       code: SESSION_ASSOCIATION_SPLIT_BRAIN,
       severity: "error",
-      message: "One OpenCode session is associated with multiple active work-context stage sessions.",
+      message: "One OpenCode session has an active association that conflicts with its immutable work-context stage affinity.",
       opencode_session_id: nativeSessionId,
-      presumed_original_association: association(sessions[0]),
-      conflicting_associations: sessions.slice(1).map(association),
+      presumed_original_association: association(original),
+      conflicting_associations: conflicting.map(association),
       recovery: {
         status: "manual_recovery_required",
         steps: [
-          "Treat the earliest active association as the presumed original until the session history is reviewed.",
+          "Treat the earliest historical association as the presumed original affinity until the session history is reviewed.",
           "Explicitly hand off or close only the incorrect later association.",
           "Do not force-close the presumed original association merely because a later association exists.",
           "Open a separate OpenCode session before resuming another stage.",
         ],
       },
-    }));
+    }];
+  });
 
   return { schema: 1, status: findings.length ? "conflict" : "ok", findings };
 }

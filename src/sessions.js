@@ -15,6 +15,9 @@ export function reduceSessions(events) {
   }
   return [...sessions.values()];
 }
+export const sessionsByOpenCodeId = (events, opencodeSessionId) => reduceSessions(events)
+  .filter((session) => opencodeSessionId === null || opencodeSessionId === undefined || session.opencode_session_id === opencodeSessionId);
+export const openCodeSessionAffinity = (events, opencodeSessionId) => sessionsByOpenCodeId(events, opencodeSessionId)[0] || null;
 export const activeSession = (events, workspace, stage) => reduceSessions(events).find((item) => item.workspace === workspace && item.stage === stage && item.state === "active");
 export function event(event, workspace, stage, ordinal, sessionId, actor, data = {}) { return { schema: 1, event_id: randomUUID(), event, occurred_at: new Date().toISOString(), session_id: sessionId, workspace, stage, ordinal, actor, data }; }
 export function assertActive(events, workspace, stage, sessionId) { const session = reduceSessions(events).find((item) => item.session_id === sessionId && item.workspace === workspace && item.stage === stage); if (!session || session.state !== "active") fail(ERROR_CODES.SESSION_NOT_ACTIVE, "Session is not active"); return session; }

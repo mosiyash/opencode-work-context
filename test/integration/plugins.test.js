@@ -110,7 +110,7 @@ test("start A, add B, then start B in the same OpenCode session fails atomically
       current_stage_session_id: "internal-a",
       requested_workspace: "999898",
       requested_stage: "02",
-      next_action: "Open a separate OpenCode session for the requested stage, or explicitly hand off or close the current stage before resuming it here.",
+      next_action: "Open a separate OpenCode session for the requested stage. Handoff, close, finish, abandon, and archive do not transfer this session's stage affinity.",
     });
     assert.deepEqual(context.storage.readEvents(), eventsBefore);
     assert.equal(context.storage.readStage("999898", "02").data.status, "planned");
@@ -119,10 +119,16 @@ test("start A, add B, then start B in the same OpenCode session fails atomically
 
     const handedOff = JSON.parse((await tools.work_context_handoff_stage.execute({}, executeContext)).output);
     assert.equal(handedOff.ok, true);
-    const resumed = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999898", stage: "02" }, executeContext)).output);
+    const stillRejected = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999898", stage: "02" }, executeContext)).output);
+    assert.equal(stillRejected.ok, false);
+    assert.equal(stillRejected.error.code, "CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED");
+    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-current" }).data.currentStage, "01");
+
+    const separateContext = { ...executeContext, sessionID: "oc-stage-b" };
+    const resumed = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999898", stage: "02" }, separateContext)).output);
     assert.equal(resumed.ok, true);
     assert.equal(resumed.data.stage, "02");
-    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-current" }).data.currentStage, "02");
+    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-stage-b" }).data.currentStage, "02");
   } finally { fixture.cleanup(); }
 });
 
@@ -203,7 +209,8 @@ test("resume tool exposes startup policy without changing standard-mode instruct
     assert.match(startup.data.resume.instruction, /complete files containing unrelated stage work are not reasons to stop/);
     context.handoff("999909", "01", startup.data.session_id);
 
-    const standard = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999910", stage: "01" }, executeContext)).output);
+    const standardContext = { ...executeContext, sessionID: "oc-standard-policy" };
+    const standard = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999910", stage: "01" }, standardContext)).output);
     assert.equal(standard.data.resume.context.workflow_policy, undefined);
     assert.doesNotMatch(standard.data.resume.instruction, /Startup workflow policy/);
   } finally {

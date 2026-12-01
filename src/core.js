@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { FileStorage, atomicWrite, withLock, defaultConfig, loadConfig } from "./storage.js";
 import { ERROR_CODES, fail } from "./errors.js";
-import { event, reduceSessions, activeSession, assertActive } from "./sessions.js";
+import { event, reduceSessions, activeSession, assertActive, openCodeSessionAffinity } from "./sessions.js";
 import { diagnoseSessionAssociations } from "./session-diagnostics.js";
 import { generateProjections, renderSessions } from "./projections.js";
 import { nextKnowledgeId, parseKnowledge, renderKnowledge, validateKnowledgeInput, validateKnowledgeRecords } from "./knowledge.js";
@@ -99,20 +99,18 @@ const commitModeInstruction = (commitMode) => {
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
 const assertOpenCodeSessionAvailable = (events, opencodeSessionId, workspace, stage) => {
   if (!opencodeSessionId) return;
-  const conflicting = reduceSessions(events).find((session) => session.opencode_session_id === opencodeSessionId
-    && session.state === "active"
-    && (session.workspace !== workspace || session.stage !== stage));
-  if (!conflicting) return;
+  const affinity = openCodeSessionAffinity(events, opencodeSessionId);
+  if (!affinity || (affinity.workspace === workspace && affinity.stage === stage)) return;
   fail(
     ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED,
-    "The current OpenCode session is already associated with another active work-context stage",
+    "The current OpenCode session has immutable affinity to another work-context stage",
     {
-      current_workspace: conflicting.workspace,
-      current_stage: conflicting.stage,
-      current_stage_session_id: conflicting.session_id,
+      current_workspace: affinity.workspace,
+      current_stage: affinity.stage,
+      current_stage_session_id: affinity.session_id,
       requested_workspace: workspace,
       requested_stage: stage,
-      next_action: "Open a separate OpenCode session for the requested stage, or explicitly hand off or close the current stage before resuming it here.",
+      next_action: "Open a separate OpenCode session for the requested stage. Handoff, close, finish, abandon, and archive do not transfer this session's stage affinity.",
     },
   );
 };
