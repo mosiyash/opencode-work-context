@@ -56,7 +56,7 @@ export const selectStageSession = (sessions = [], attention) => sessions
 export const readStageSwitcherSnapshot = ({ projectRoot: root, sessionId } = {}) => {
   try {
     const context = contextFor(root, sessionId, "OpenCode TUI");
-    const current = context.sessionByOpenCodeId(sessionId, null, null, null) || context.sessionById(sessionId);
+    const current = context.sessionAffinityByOpenCodeId(sessionId) || context.sessionById(sessionId);
     if (!current) return errorResult("STAGE_CONTEXT_REQUIRED", "The current OpenCode session is not associated with a work-context stage");
     const listed = context.listStages(current.workspace).data;
     const workspace = context.listWorkspaces().data.find((item) => item.workspace === current.workspace);

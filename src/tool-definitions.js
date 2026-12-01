@@ -62,8 +62,8 @@ const sessionFromContext = (ctx, workspace) => {
       next_action: "Specify both workspace and stage to hand off or close the incorrect association after reviewing the session history.",
     });
   }
-  return ctx.sessionByOpenCodeId(ctx.options.sessionId, workspace || null, null, null)
-    || (!workspace ? ctx.sessionById(ctx.options.sessionId) : null);
+  const affinity = ctx.sessionAffinityByOpenCodeId(ctx.options.sessionId);
+  return affinity && (!workspace || affinity.workspace === workspace) ? affinity : null;
 };
 const workspaceFromSession = (ctx, workspace) => {
   if (workspace !== undefined) return normalizeWorkspaceId(workspace);
@@ -115,8 +115,8 @@ export const work_context_doctor_delivery = createDoctorDeliveryTool();
 export const work_context_mark_delivery = tool({ description: "Record a confirmed environment delivery checkpoint without executing deployment. Requires DELIVERY_CONFIRMED.", args: { workspace: tool.schema.string(), environment: tool.schema.string(), commit: tool.schema.string(), confirmation: tool.schema.string() }, execute: run((ctx, a) => ctx.markDelivery(a.workspace, a.environment, a.commit, a.confirmation)) });
 export const work_context_workspace_finish = tool({ description: "Finish a workspace after all stages are completed.", args: { workspace: tool.schema.string() }, execute: run((ctx, a) => ctx.finishWorkspace(a.workspace)) });
 export const work_context_reopen_workspace = tool({ description: "Reopen a completed workspace with a required reason and durable history.", args: { workspace: tool.schema.string(), reason: tool.schema.string() }, execute: run((ctx, a) => ctx.reopenWorkspace(a.workspace, a.reason)) });
-export const work_context_create_workspace = tool({ description: "Create a workspace; enter its planning stage only when the current OpenCode session is not associated with a workspace.", args: { title: tool.schema.string(), mode: tool.schema.enum(["standard", "startup"]).optional() }, execute: run((ctx, a, oc) => {
-  const currentSession = ctx.sessionByOpenCodeId(oc.sessionID, null, null, null);
+export const work_context_create_workspace = tool({ description: "Create a workspace; enter its planning stage only when the native OpenCode session has no active or historical work-context stage affinity.", args: { title: tool.schema.string(), mode: tool.schema.enum(["standard", "startup"]).optional() }, execute: run((ctx, a, oc) => {
+  const currentSession = ctx.sessionAffinityByOpenCodeId(oc.sessionID);
   return ctx.createWorkspace(a.title, { sessionId: randomUUID(), mode: a.mode, ...(currentSession ? {} : { opencodeSessionId: oc.sessionID }) });
 }) });
 export const work_context_start_session = tool({ description: "Start a new active session for the stage permanently associated with this OpenCode session and return its human-oriented presentation, prompt, active workspace knowledge, and startup policy when applicable. A different stage requires a separate OpenCode session.", args: { ...common, summary: tool.schema.string().optional() }, execute: run((ctx, a, oc) => ctx.startSession(a.workspace, a.stage, { sessionId: randomUUID(), opencodeSessionId: oc.sessionID, summary: a.summary, takeover: true })) });

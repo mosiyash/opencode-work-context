@@ -1,4 +1,4 @@
-import { sessionsByOpenCodeId } from "./sessions.js";
+import { nativeSessionId, sessionsByOpenCodeId } from "./sessions.js";
 import { ERROR_CODES } from "./errors.js";
 
 export const SESSION_ASSOCIATION_SPLIT_BRAIN = ERROR_CODES.SESSION_ASSOCIATION_SPLIT_BRAIN;
@@ -13,10 +13,11 @@ const association = (session) => ({
 export function diagnoseSessionAssociations(events, opencodeSessionId = null) {
   const groups = new Map();
   for (const session of sessionsByOpenCodeId(events, opencodeSessionId)) {
-    if (!session.opencode_session_id) continue;
-    const grouped = groups.get(session.opencode_session_id) || [];
+    const sessionId = nativeSessionId(session);
+    if (!sessionId) continue;
+    const grouped = groups.get(sessionId) || [];
     grouped.push(session);
-    groups.set(session.opencode_session_id, grouped);
+    groups.set(sessionId, grouped);
   }
 
   const findings = [...groups.entries()].flatMap(([nativeSessionId, sessions]) => {

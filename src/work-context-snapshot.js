@@ -22,12 +22,9 @@ const errorResult = (error) => ({
 
 const sessionFor = (context, sessionId) => {
   if (!sessionId) return null;
-  const direct = context.sessionById(sessionId);
-  if (direct) return direct;
   const conflict = context.diagnoseSessionAssociations(sessionId).data.findings[0];
   if (conflict) return context.sessionById(conflict.presumed_original_association.stage_session_id);
-  return context.sessionByOpenCodeId(sessionId)
-    || context.sessionByOpenCodeId(sessionId, null, null, null);
+  return context.sessionAffinityByOpenCodeId(sessionId) || context.sessionById(sessionId);
 };
 
 const readWorkspace = (context, record, currentSession, capabilityMappings) => {

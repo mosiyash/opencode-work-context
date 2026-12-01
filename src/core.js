@@ -289,6 +289,10 @@ export class WorkContext {
       && (!state || session.state === state)).at(-1) || null;
   }
 
+  sessionAffinityByOpenCodeId(opencodeSessionId) {
+    return openCodeSessionAffinity(this.storage.readEvents(), opencodeSessionId);
+  }
+
   diagnoseSessionAssociations(opencodeSessionId = null) {
     this.storage.assertNoSymlinks();
     return { ok: true, data: diagnoseSessionAssociations(this.storage.readEvents(), opencodeSessionId) };

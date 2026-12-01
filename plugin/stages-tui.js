@@ -321,7 +321,7 @@ const updateSessionTitle = async (api, projectRoot) => {
   if (!sessionId || typeof api?.client?.session?.update !== "function") return;
   try {
     const context = contextFor(projectRoot, sessionId);
-    const session = context.sessionById(sessionId) || context.sessionByOpenCodeId(sessionId, null, null, null);
+    const session = context.sessionAffinityByOpenCodeId(sessionId) || context.sessionById(sessionId);
     if (!session) return;
     const title = titleFor(context, session.workspace, session.stage, sessionId, session, readTuiState(projectRoot).sidebar_dependencies === true);
     await api.client.session.update({ path: { id: sessionId }, query: { directory: projectRoot }, body: { title } });

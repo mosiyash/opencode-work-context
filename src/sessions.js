@@ -15,8 +15,9 @@ export function reduceSessions(events) {
   }
   return [...sessions.values()];
 }
+export const nativeSessionId = (session) => session.opencode_session_id || session.session_id;
 export const sessionsByOpenCodeId = (events, opencodeSessionId) => reduceSessions(events)
-  .filter((session) => opencodeSessionId === null || opencodeSessionId === undefined || session.opencode_session_id === opencodeSessionId);
+  .filter((session) => opencodeSessionId === null || opencodeSessionId === undefined || nativeSessionId(session) === opencodeSessionId);
 export const openCodeSessionAffinity = (events, opencodeSessionId) => sessionsByOpenCodeId(events, opencodeSessionId)[0] || null;
 export const activeSession = (events, workspace, stage) => reduceSessions(events).find((item) => item.workspace === workspace && item.stage === stage && item.state === "active");
 export function event(event, workspace, stage, ordinal, sessionId, actor, data = {}) { return { schema: 1, event_id: randomUUID(), event, occurred_at: new Date().toISOString(), session_id: sessionId, workspace, stage, ordinal, actor, data }; }

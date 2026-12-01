@@ -127,6 +127,11 @@ test("a later active association cannot replace an earlier terminal OpenCode ses
 
     context.handoff("999966", "02", "internal-incorrect");
     assert.equal(context.diagnoseSessionAssociations("oc-conflicted").data.status, "ok");
+    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-conflicted" }).data.workspace.id, "999967");
+    assert.equal(readWorkContextSnapshot({ projectRoot: root, sessionId: "oc-conflicted" }).data.currentWorkspace, "999967");
+    const switcher = readStageSwitcherSnapshot({ projectRoot: root, sessionId: "oc-conflicted" });
+    assert.equal(switcher.data.workspace.id, "999967");
+    assert.equal(switcher.data.currentStage, "01");
     assert.equal(context.startSession("999967", "01", { sessionId: "internal-restored", opencodeSessionId: "oc-conflicted" }).data.stage, "01");
     assert.throws(
       () => context.startSession("999966", "02", { sessionId: "internal-rebound", opencodeSessionId: "oc-conflicted" }),

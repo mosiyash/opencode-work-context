@@ -18,12 +18,12 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
   try {
     const context = WorkContext.openExisting(projectRoot, { sessionId, actor: "OpenCode TUI" });
     const sessionDiagnostics = context.diagnoseSessionAssociations(sessionId || null).data;
-    let session = sessionId ? context.sessionById(sessionId) : null;
+    let session = sessionId ? context.sessionAffinityByOpenCodeId(sessionId) : null;
     if (!session && sessionId) {
       const conflict = sessionDiagnostics.findings[0];
       session = conflict
         ? context.sessionById(conflict.presumed_original_association.stage_session_id)
-        : context.sessionByOpenCodeId(sessionId) || context.sessionByOpenCodeId(sessionId, null, null, null);
+        : context.sessionById(sessionId);
     }
     if (!session) {
       const activeWorkspaces = context.listWorkspaces().data.filter((workspace) => workspace.status === "in_progress");

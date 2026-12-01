@@ -156,6 +156,12 @@ test("contextual mutations fail closed during split-brain recovery", async () =>
     assert.equal(recovered.ok, true);
     assert.equal(context.sessionById("internal-a").state, "active");
     assert.equal(context.sessionById("internal-b").state, "handed_off");
+
+    const renamed = JSON.parse((await tools.work_context_rename_stage.execute({ title: "Canonical stage" }, executeContext)).output);
+    assert.equal(renamed.ok, true);
+    assert.equal(renamed.data.stage, "01");
+    assert.equal(context.storage.readStage("999897", "01").data.title, "Canonical stage");
+    assert.equal(context.storage.readStage("999897", "02").data.title, "Incorrect association");
   } finally { fixture.cleanup(); }
 });
 
@@ -165,7 +171,7 @@ test("capability profile tools create, update, clear, and advise without switchi
     const { context, root } = fixture;
     context.createWorkspace("Capability integration", { workspace: "999899", sessionId: "planning" });
     context.handoff("999899", "01", "planning");
-    const executeContext = { directory: root, worktree: root, sessionID: "planning", metadata: async () => {} };
+    const executeContext = { directory: root, worktree: root, sessionID: "oc-profile-stage", metadata: async () => {} };
 
     const added = JSON.parse((await tools.work_context_add_stage.execute({
       workspace: "999899",
@@ -492,6 +498,20 @@ test("create tool does not switch from an existing workspace", async () => {
   } finally {
     fixture.cleanup();
   }
+});
+
+test("create tool preserves legacy direct-ID affinity without rebinding", async () => {
+  const fixture = createFixture();
+  try {
+    fixture.context.createWorkspace("Legacy workspace", { workspace: "999915", sessionId: "oc-legacy" });
+    fixture.context.handoff("999915", "01", "oc-legacy");
+    const executeContext = { directory: fixture.root, worktree: fixture.root, sessionID: "oc-legacy", metadata: async () => {} };
+
+    const created = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Separate workspace" }, executeContext)).output);
+    assert.equal(created.ok, true);
+    assert.equal(fixture.context.sessionAffinityByOpenCodeId("oc-legacy").workspace, "999915");
+    assert.equal(fixture.context.sessionByOpenCodeId("oc-legacy", created.data.workspace, null, null), null);
+  } finally { fixture.cleanup(); }
 });
 
 test("stage add creates one or several planned stages without switching the current session", async () => {

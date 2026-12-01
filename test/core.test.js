@@ -808,6 +808,26 @@ test("terminal lifecycle states do not transfer OpenCode session affinity", () =
   }
 });
 
+test("legacy direct native session IDs retain immutable stage affinity", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Legacy affinity", { workspace: "999914", sessionId: "oc-legacy" });
+    context.handoff("999914", "01", "oc-legacy");
+    context.addStage("999914", "Stage B");
+    const eventsBefore = context.storage.readEvents();
+
+    assert.throws(
+      () => context.startSession("999914", "02", { sessionId: "internal-b", opencodeSessionId: "oc-legacy" }),
+      (error) => error.code === ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED
+        && error.details.current_workspace === "999914"
+        && error.details.current_stage === "01",
+    );
+    assert.deepEqual(context.storage.readEvents(), eventsBefore);
+    assert.equal(context.storage.readStage("999914", "02").data.status, "planned");
+  } finally { removeRoot(root); }
+});
+
 test("an associated OpenCode session cannot be rebound across workspaces", () => {
   const root = makeRoot();
   try {
