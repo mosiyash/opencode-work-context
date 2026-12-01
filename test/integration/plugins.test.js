@@ -5,6 +5,7 @@ import test from "node:test";
 import { readStagesSnapshot, renderStagesPanel } from "../../src/index.js";
 import serverPlugin from "../../plugin/work-context.js";
 import tools from "../../src/tool-definitions.js";
+import { event } from "../../src/sessions.js";
 import { createFixture, createSessionHost } from "../helpers/integration.js";
 
 test("new OpenCode session resumes a stage and updates its session title", async () => {
@@ -83,6 +84,73 @@ test("resume tool exposes the stage prompt to the OpenCode agent", async () => {
   } finally {
     fixture.cleanup();
   }
+});
+
+test("start A, add B, then start B in the same OpenCode session fails atomically", async () => {
+  const fixture = createFixture();
+  try {
+    const { context, root } = fixture;
+    context.createWorkspace("Association integration", { workspace: "999898", sessionId: "internal-a", opencodeSessionId: "oc-current" });
+    const executeContext = { directory: root, worktree: root, sessionID: "oc-current", metadata: async () => {} };
+
+    const added = JSON.parse((await tools.work_context_add_stage.execute({
+      workspace: "999898",
+      title: "Stage B",
+      prompt: "Resume this stage only in a separate OpenCode session.",
+    }, executeContext)).output);
+    assert.deepEqual(added.data, { workspace: "999898", stage: "02", status: "planned", session_started: false, resume_required: true });
+    const eventsBefore = context.storage.readEvents();
+
+    const rejected = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999898", stage: "02" }, executeContext)).output);
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error.code, "CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED");
+    assert.deepEqual(rejected.error.details, {
+      current_workspace: "999898",
+      current_stage: "01",
+      current_stage_session_id: "internal-a",
+      requested_workspace: "999898",
+      requested_stage: "02",
+      next_action: "Open a separate OpenCode session for the requested stage, or explicitly hand off or close the current stage before resuming it here.",
+    });
+    assert.deepEqual(context.storage.readEvents(), eventsBefore);
+    assert.equal(context.storage.readStage("999898", "02").data.status, "planned");
+    assert.equal(context.sessionById("internal-a").state, "active");
+    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-current" }).data.currentStage, "01");
+
+    const handedOff = JSON.parse((await tools.work_context_handoff_stage.execute({}, executeContext)).output);
+    assert.equal(handedOff.ok, true);
+    const resumed = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999898", stage: "02" }, executeContext)).output);
+    assert.equal(resumed.ok, true);
+    assert.equal(resumed.data.stage, "02");
+    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-current" }).data.currentStage, "02");
+  } finally { fixture.cleanup(); }
+});
+
+test("contextual mutations fail closed during split-brain recovery", async () => {
+  const fixture = createFixture();
+  try {
+    const { context, root } = fixture;
+    context.createWorkspace("Recovery workspace", { workspace: "999897", sessionId: "internal-a", opencodeSessionId: "oc-conflicted" });
+    context.addStage("999897", "Incorrect association");
+    context.writeEvents([event("session.started", "999897", "02", 1, "internal-b", "test", { summary: "incorrect association", opencode_session_id: "oc-conflicted" })]);
+    const executeContext = { directory: root, worktree: root, sessionID: "oc-conflicted", metadata: async () => {} };
+
+    const ambiguous = JSON.parse((await tools.work_context_handoff_stage.execute({}, executeContext)).output);
+    assert.equal(ambiguous.ok, false);
+    assert.equal(ambiguous.error.code, "SESSION_ASSOCIATION_SPLIT_BRAIN");
+    assert.equal(context.sessionById("internal-a").state, "active");
+    assert.equal(context.sessionById("internal-b").state, "active");
+
+    const partial = JSON.parse((await tools.work_context_handoff_stage.execute({ workspace: "999897" }, executeContext)).output);
+    assert.equal(partial.ok, false);
+    assert.equal(partial.error.code, "SESSION_ASSOCIATION_SPLIT_BRAIN");
+    assert.equal(context.sessionById("internal-b").state, "active");
+
+    const recovered = JSON.parse((await tools.work_context_handoff_stage.execute({ workspace: "999897", stage: "02" }, executeContext)).output);
+    assert.equal(recovered.ok, true);
+    assert.equal(context.sessionById("internal-a").state, "active");
+    assert.equal(context.sessionById("internal-b").state, "handed_off");
+  } finally { fixture.cleanup(); }
 });
 
 test("capability profile tools create, update, clear, and advise without switching sessions", async () => {

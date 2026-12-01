@@ -6,6 +6,7 @@ const emptySnapshot = () => ({
   workspace: null,
   stages: [],
   currentStage: null,
+  sessionDiagnostics: { schema: 1, status: "ok", findings: [] },
   generatedAt: new Date().toISOString(),
 });
 
@@ -16,13 +17,13 @@ const emptySnapshot = () => ({
 export function readStagesSnapshot({ projectRoot, sessionId }) {
   try {
     const context = WorkContext.openExisting(projectRoot, { sessionId, actor: "OpenCode TUI" });
+    const sessionDiagnostics = context.diagnoseSessionAssociations(sessionId || null).data;
     let session = sessionId ? context.sessionById(sessionId) : null;
     if (!session && sessionId) {
-      for (const workspace of context.listWorkspaces().data) {
-        const candidate = context.listStages(workspace.workspace).data.sessions
-          .filter((item) => item.opencode_session_id === sessionId).at(-1);
-        if (candidate) { session = candidate; break; }
-      }
+      const conflict = sessionDiagnostics.findings[0];
+      session = conflict
+        ? context.sessionById(conflict.presumed_original_association.stage_session_id)
+        : context.sessionByOpenCodeId(sessionId) || context.sessionByOpenCodeId(sessionId, null, null, null);
     }
     if (!session) {
       const activeWorkspaces = context.listWorkspaces().data.filter((workspace) => workspace.status === "in_progress");
@@ -32,7 +33,7 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
         if (!session) session = { workspace: activeWorkspaces[0].workspace, stage: null };
       }
     }
-    if (!session) return { ok: true, data: emptySnapshot() };
+    if (!session) return { ok: true, data: { ...emptySnapshot(), sessionDiagnostics } };
 
     const workspace = context.storage.readWorkspace(session.workspace).data;
     const mode = workspace.mode || "standard";
@@ -73,6 +74,7 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
         workspace: { id: workspace.workspace, title: workspace.title, status: workspace.status, mode, commit_mode: commitMode, ...(candidateProjection ? { candidates: candidateProjection.summary } : {}), ...(delivery ? { delivery } : {}) },
         stages,
         currentStage,
+        sessionDiagnostics,
         generatedAt: new Date().toISOString(),
       },
     };

@@ -46,6 +46,21 @@ execution, it attempts to delete the unbound native session. If command
 execution fails after navigation, the native session remains visible so the
 user can inspect the error or retry explicitly.
 
+The canonical start operation also enforces the native-session association
+boundary. An OpenCode session already associated with an active stage cannot
+start a different stage session. The operation returns
+`CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED` before changing stage metadata or
+the session event stream. Switching requires a separate OpenCode session or an
+explicit handoff or close; implicit handoff is not a recovery mechanism.
+
+Read-only snapshots diagnose legacy duplicate active associations as
+`SESSION_ASSOCIATION_SPLIT_BRAIN`. Recovery guidance preserves the earliest
+association as the presumed original until reviewed and requires an explicit
+handoff or close of the incorrect later association. Detection never
+force-closes either session. Contextual mutations fail closed while the current
+OpenCode session resolves to more than one active association; an operator must
+name the incorrect workspace and stage explicitly during recovery.
+
 ## Stage behavior
 
 - Active and planned stages create a session only when no OpenCode-backed

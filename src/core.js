@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { FileStorage, atomicWrite, withLock, defaultConfig, loadConfig } from "./storage.js";
 import { ERROR_CODES, fail } from "./errors.js";
 import { event, reduceSessions, activeSession, assertActive } from "./sessions.js";
+import { diagnoseSessionAssociations } from "./session-diagnostics.js";
 import { generateProjections, renderSessions } from "./projections.js";
 import { nextKnowledgeId, parseKnowledge, renderKnowledge, validateKnowledgeInput, validateKnowledgeRecords } from "./knowledge.js";
 import { normalizeStageId, normalizeWorkspaceId } from "./identifiers.js";
@@ -96,6 +97,25 @@ const commitModeInstruction = (commitMode) => {
   return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. This is an agent policy preflight, not atomic Git enforcement. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it before complete-current. Candidate publication remains separate. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
 };
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
+const assertOpenCodeSessionAvailable = (events, opencodeSessionId, workspace, stage) => {
+  if (!opencodeSessionId) return;
+  const conflicting = reduceSessions(events).find((session) => session.opencode_session_id === opencodeSessionId
+    && session.state === "active"
+    && (session.workspace !== workspace || session.stage !== stage));
+  if (!conflicting) return;
+  fail(
+    ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED,
+    "The current OpenCode session is already associated with another active work-context stage",
+    {
+      current_workspace: conflicting.workspace,
+      current_stage: conflicting.stage,
+      current_stage_session_id: conflicting.session_id,
+      requested_workspace: workspace,
+      requested_stage: stage,
+      next_action: "Open a separate OpenCode session for the requested stage, or explicitly hand off or close the current stage before resuming it here.",
+    },
+  );
+};
 const assertNoSymlinkPath = (file) => { let current = path.parse(file).root; for (const part of file.slice(current.length).split(path.sep).filter(Boolean)) { current = path.join(current, part); try { if (fs.lstatSync(current).isSymbolicLink()) fail(ERROR_CODES.STORAGE_ERROR, `Symlink path component is not supported: ${current}`); } catch (error) { if (error.code !== "ENOENT") throw error; break; } } };
 
 function parseIssue(url) {
@@ -249,6 +269,11 @@ export class WorkContext {
       && (!state || session.state === state)).at(-1) || null;
   }
 
+  diagnoseSessionAssociations(opencodeSessionId = null) {
+    this.storage.assertNoSymlinks();
+    return { ok: true, data: diagnoseSessionAssociations(this.storage.readEvents(), opencodeSessionId) };
+  }
+
   assertDependenciesCompleted(workspace, stageRecord) {
     const stages = this.listStages(workspace).data.stages;
     for (const dependency of stageRecord.data.depends_on) {
@@ -266,6 +291,7 @@ export class WorkContext {
       const workspace = requestedWorkspace === undefined ? this.nextWorkspace() : normalizeWorkspaceId(requestedWorkspace);
       const now = new Date().toISOString();
       if (fs.existsSync(this.storage.workspaceDir(workspace))) fail(ERROR_CODES.CONFLICT, "Workspace already exists");
+      assertOpenCodeSessionAvailable(this.storage.readEvents(), options.opencodeSessionId, workspace, "01");
       fs.mkdirSync(path.join(this.storage.workspaceDir(workspace), "stages"), { recursive: true });
       this.storage.writeMarkdown(this.storage.workspaceFile(workspace), { schema: 1, workspace, title: title.trim(), status: "in_progress", mode, commit_mode: "manual", created_at: now, updated_at: now, tracker_links: [] }, body(title));
       const planningGoal = "Clarify the work goal and constraints";
@@ -447,9 +473,10 @@ export class WorkContext {
     stage = normalizeStageId(stage);
     const sessionId = options.sessionId || randomUUID();
     return this.transact(`stage-${workspace}-${stage}`, () => {
+      const events = this.storage.readEvents();
+      assertOpenCodeSessionAvailable(events, options.opencodeSessionId, workspace, stage);
       const stageRecord = this.storage.readStage(workspace, stage);
       this.assertDependenciesCompleted(workspace, stageRecord);
-      const events = this.storage.readEvents();
       const current = activeSession(events, workspace, stage);
       if (current) {
         const canTakeOver = options.takeover

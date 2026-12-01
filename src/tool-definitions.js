@@ -53,8 +53,18 @@ const executionEdit = tool.schema.object({ id: tool.schema.string(), text: tool.
 const executionSections = Object.fromEntries(["scope", "completed", "remaining", "decisions", "blockers", "verification"].map((section) => [section, tool.schema.array(executionItem).optional()]));
 const executionRemovalSections = Object.fromEntries(["scope", "completed", "remaining", "decisions", "blockers", "verification"].map((section) => [section, tool.schema.array(executionRemoval).optional()]));
 const executionEditSections = Object.fromEntries(["scope", "completed", "remaining", "decisions", "blockers", "verification"].map((section) => [section, tool.schema.array(executionEdit).optional()]));
-const sessionFromContext = (ctx, workspace) => ctx.sessionByOpenCodeId(ctx.options.sessionId, workspace || null, null, null)
-  || (!workspace ? ctx.sessionById(ctx.options.sessionId) : null);
+const sessionFromContext = (ctx, workspace) => {
+  const finding = ctx.diagnoseSessionAssociations(ctx.options.sessionId).data.findings[0];
+  if (finding) {
+    const associations = [finding.presumed_original_association, ...finding.conflicting_associations];
+    fail(ERROR_CODES.SESSION_ASSOCIATION_SPLIT_BRAIN, "The current OpenCode session has multiple active work-context associations", {
+      associations,
+      next_action: "Specify both workspace and stage to hand off or close the incorrect association after reviewing the session history.",
+    });
+  }
+  return ctx.sessionByOpenCodeId(ctx.options.sessionId, workspace || null, null, null)
+    || (!workspace ? ctx.sessionById(ctx.options.sessionId) : null);
+};
 const workspaceFromSession = (ctx, workspace) => {
   if (workspace !== undefined) return normalizeWorkspaceId(workspace);
   const session = sessionFromContext(ctx);

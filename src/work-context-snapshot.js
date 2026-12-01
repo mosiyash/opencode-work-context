@@ -6,6 +6,7 @@ const emptySnapshot = () => ({
   workspaces: [],
   currentWorkspace: null,
   currentStage: null,
+  sessionDiagnostics: { schema: 1, status: "ok", findings: [] },
   generatedAt: new Date().toISOString(),
 });
 
@@ -21,7 +22,11 @@ const errorResult = (error) => ({
 
 const sessionFor = (context, sessionId) => {
   if (!sessionId) return null;
-  return context.sessionById(sessionId)
+  const direct = context.sessionById(sessionId);
+  if (direct) return direct;
+  const conflict = context.diagnoseSessionAssociations(sessionId).data.findings[0];
+  if (conflict) return context.sessionById(conflict.presumed_original_association.stage_session_id);
+  return context.sessionByOpenCodeId(sessionId)
     || context.sessionByOpenCodeId(sessionId, null, null, null);
 };
 
@@ -75,6 +80,7 @@ export function readWorkContextSnapshot({ projectRoot, sessionId } = {}) {
   try {
     const context = WorkContext.openExisting(projectRoot, { sessionId, actor: "OpenCode TUI" });
     const currentSession = sessionFor(context, sessionId);
+    const sessionDiagnostics = context.diagnoseSessionAssociations(sessionId || null).data;
     const capabilityMappings = capabilityProfileMode(context.storage) === "advisory" ? readCapabilityMappings(context.storage) : null;
     const workspaces = context.listWorkspaces().data
       .sort((left, right) => left.workspace.localeCompare(right.workspace))
@@ -92,6 +98,7 @@ export function readWorkContextSnapshot({ projectRoot, sessionId } = {}) {
         currentStage: currentWorkspace
           ? workspaces.find((workspace) => workspace.id === currentWorkspace)?.currentStage || null
           : null,
+        sessionDiagnostics,
         generatedAt: new Date().toISOString(),
       },
     };

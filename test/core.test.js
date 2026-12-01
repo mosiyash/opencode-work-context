@@ -97,15 +97,20 @@ test("checklist commit mode defaults, overrides, clears, and preserves legacy re
   } finally { removeRoot(root); }
 });
 
-test("multiple workspaces can share an OpenCode session ID", () => {
+test("workspace creation cannot reuse an associated OpenCode session ID", () => {
   const root = makeRoot();
   try {
     const context = WorkContext.open(root, { actor: "test" });
     context.createWorkspace("First workspace", { workspace: "999992", sessionId: "internal-1", opencodeSessionId: "oc-shared" });
-    context.createWorkspace("Second workspace", { workspace: "999993", sessionId: "internal-2", opencodeSessionId: "oc-shared" });
+    const eventsBefore = context.storage.readEvents();
 
-    assert.equal(context.sessionByOpenCodeId("oc-shared", "999993", "01").session_id, "internal-2");
-    assert.equal(context.sessionByOpenCodeId("oc-shared").workspace, "999993");
+    assert.throws(
+      () => context.createWorkspace("Second workspace", { workspace: "999993", sessionId: "internal-2", opencodeSessionId: "oc-shared" }),
+      (error) => error.code === ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED,
+    );
+    assert.deepEqual(context.storage.readEvents(), eventsBefore);
+    assert.equal(fs.existsSync(context.storage.workspaceDir("999993")), false);
+    assert.equal(context.sessionByOpenCodeId("oc-shared").workspace, "999992");
   } finally {
     removeRoot(root);
   }
@@ -720,6 +725,74 @@ test("a new OpenCode session takes over an active stage session", () => {
   } finally {
     removeRoot(root);
   }
+});
+
+test("an associated OpenCode session cannot be rebound to another stage", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Association workspace", { workspace: "999994", sessionId: "internal-a", opencodeSessionId: "oc-current" });
+    context.addStage("999994", "Stage B");
+    const eventsBefore = context.storage.readEvents();
+    const stageBefore = context.storage.readStage("999994", "02");
+
+    assert.throws(
+      () => context.startSession("999994", "02", { sessionId: "internal-b", opencodeSessionId: "oc-current", takeover: true }),
+      (error) => {
+        assert.equal(error.code, ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED);
+        assert.deepEqual(error.details, {
+          current_workspace: "999994",
+          current_stage: "01",
+          current_stage_session_id: "internal-a",
+          requested_workspace: "999994",
+          requested_stage: "02",
+          next_action: "Open a separate OpenCode session for the requested stage, or explicitly hand off or close the current stage before resuming it here.",
+        });
+        return true;
+      },
+    );
+
+    assert.deepEqual(context.storage.readEvents(), eventsBefore);
+    assert.deepEqual(context.storage.readStage("999994", "02"), stageBefore);
+    assert.equal(context.sessionByOpenCodeId("oc-current").stage, "01");
+    assert.equal(context.sessionById("internal-a").state, "active");
+    assert.equal(context.sessionById("internal-b"), null);
+
+    context.handoff("999994", "01", "internal-a");
+    const resumed = context.startSession("999994", "02", { sessionId: "internal-b", opencodeSessionId: "oc-current", takeover: true });
+    assert.equal(resumed.data.stage, "02");
+    assert.equal(context.sessionById("internal-b").state, "active");
+
+    assert.throws(
+      () => context.startSession("999994", "02", { sessionId: "internal-b-duplicate", opencodeSessionId: "oc-current", takeover: true }),
+      (error) => error.code === ERROR_CODES.ACTIVE_SESSION_EXISTS,
+    );
+    assert.equal(context.storage.readEvents().filter((item) => item.event === "session.started" && item.stage === "02").length, 1);
+  } finally {
+    removeRoot(root);
+  }
+});
+
+test("an associated OpenCode session cannot be rebound across workspaces", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Workspace A", { workspace: "999982", sessionId: "internal-a", opencodeSessionId: "oc-current" });
+    context.createWorkspace("Workspace B", { workspace: "999983", sessionId: "workspace-b-planning" });
+    context.handoff("999983", "01", "workspace-b-planning");
+    context.addStage("999983", "Stage B");
+    const eventsBefore = context.storage.readEvents();
+
+    assert.throws(
+      () => context.startSession("999983", "02", { sessionId: "internal-b", opencodeSessionId: "oc-current", takeover: true }),
+      (error) => error.code === ERROR_CODES.CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED
+        && error.details.current_workspace === "999982"
+        && error.details.requested_workspace === "999983",
+    );
+    assert.deepEqual(context.storage.readEvents(), eventsBefore);
+    assert.equal(context.storage.readStage("999983", "02").data.status, "planned");
+    assert.equal(context.sessionByOpenCodeId("oc-current").workspace, "999982");
+  } finally { removeRoot(root); }
 });
 
 test("abandoning a stage session preserves the stage as resumable", () => {

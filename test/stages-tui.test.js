@@ -6,6 +6,7 @@ import test from "node:test";
 import { testRender } from "@opentui/solid";
 import { createSignal } from "solid-js";
 import { formatStageIds, WorkContext, readStagesSnapshot, readWorkContextSnapshot, renderDependencyTree, renderStagesPanel } from "../src/index.js";
+import { event } from "../src/sessions.js";
 import tuiModule, { checklistDetailsOptions, checklistOptions, checklistSummaryText, createStagesTuiController, dependencyTreeOptions, openChecklistDialog, openDependencyTreeDialog, renderStagesElement, resolveProjectRoot, sessionIdForSlot } from "../plugin/stages-tui.js";
 import { withProjectRoot } from "../plugin/project-root.js";
 import realTuiLoader from "../.opencode/tui-plugins/work-context-stages.js";
@@ -69,6 +70,39 @@ test("work-context snapshot includes stages and session metadata for all workspa
     assert.equal(result.data.workspaces[0].stages[1].description, "Build the read model");
     assert.deepEqual(result.data.workspaces[0].stages.map((stage) => stage.depends_on), [[], []]);
     assert.deepEqual(result.data.workspaces[0].stages.map((stage) => stage.tracker_links), [[], []]);
+  } finally { removeRoot(root); }
+});
+
+test("snapshots consistently diagnose cross-workspace split-brain OpenCode session associations", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Split-brain workspace", { workspace: "999969", sessionId: "internal-a", opencodeSessionId: "oc-conflicted" });
+    context.createWorkspace("Other workspace", { workspace: "999968", sessionId: "other-planning" });
+    context.handoff("999968", "01", "other-planning");
+    context.addStage("999968", "Incorrect later association");
+    context.writeEvents([event("session.started", "999968", "02", 1, "internal-b", "test", { summary: "incorrect later association", opencode_session_id: "oc-conflicted" })]);
+
+    const diagnostic = context.diagnoseSessionAssociations("oc-conflicted").data;
+    assert.equal(diagnostic.status, "conflict");
+    assert.equal(diagnostic.findings[0].code, "SESSION_ASSOCIATION_SPLIT_BRAIN");
+    assert.equal(diagnostic.findings[0].presumed_original_association.workspace, "999969");
+    assert.deepEqual(diagnostic.findings[0].conflicting_associations.map(({ workspace, stage }) => [workspace, stage]), [["999968", "02"]]);
+    assert.match(diagnostic.findings[0].recovery.steps.join(" "), /Do not force-close the presumed original/);
+    assert.equal(context.diagnoseSessionAssociations("unrelated-session").data.status, "ok");
+
+    const stages = readStagesSnapshot({ projectRoot: root, sessionId: "oc-conflicted" });
+    const workspaces = readWorkContextSnapshot({ projectRoot: root, sessionId: "oc-conflicted" });
+    assert.equal(stages.data.sessionDiagnostics.status, "conflict");
+    assert.equal(workspaces.data.sessionDiagnostics.status, "conflict");
+    assert.equal(stages.data.workspace.id, "999969");
+    assert.equal(stages.data.currentStage, "01");
+    assert.equal(workspaces.data.currentWorkspace, "999969");
+    assert.equal(workspaces.data.currentStage, "01");
+
+    context.handoff("999968", "02", "internal-b");
+    assert.equal(context.diagnoseSessionAssociations("oc-conflicted").data.status, "ok");
+    assert.equal(readStagesSnapshot({ projectRoot: root, sessionId: "oc-conflicted" }).data.currentStage, "01");
   } finally { removeRoot(root); }
 });
 
