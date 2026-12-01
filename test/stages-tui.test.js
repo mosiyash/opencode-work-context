@@ -750,7 +750,8 @@ test("checklist dialog renders current, queued, completed, blockers, and verific
   const options = checklistOptions(execution, 30);
   assert.deepEqual(options.map((option) => option.category), ["Checklist", "Current", "Queued", "Completed", "Blockers", "Verification", "Scope", "Decisions"]);
   assert.match(options[1].title, /^\[•\] Render checklist$/);
-  assert.equal(options[1].details, "Keep the sidebar summary compact.");
+  assert.equal(options[1].guidance, "Keep the sidebar summary compact.");
+  assert.equal(Object.hasOwn(options[1], "details"), false);
   assert.match(options[2].title, /^\[ \] Add tests$/);
   assert.deepEqual(options.slice(1).map((option) => option.value), ["execution-current-id", "execution-queued-id", "execution-completed-id", "execution-blocker-id", "execution-verification-id", "execution-scope-id", "execution-decision-id"]);
 

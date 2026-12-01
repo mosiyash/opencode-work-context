@@ -17,8 +17,43 @@ import { CAPABILITY_CLASSIFICATIONS, CAPABILITY_DEPTHS, CAPABILITY_PROFILES, cap
 import { acknowledgeGitCommit, initializeGitCheckpoint } from "./git-acknowledgement.js";
 import { isCommitAncestor, repositoryState, rollbackCommitRef } from "./git-candidates.js";
 import { enqueueIntegrationNotice } from "./integration-notices.js";
+import { DependencyHandoffStore } from "./dependency-handoffs.js";
 
 const actor = (options) => options.actor || "OpenCode";
+const directDependents = (stages, sourceStage) => stages.filter((item) => item.depends_on.includes(sourceStage)).map((item) => item.stage).sort();
+const dependencyEpochs = (stage, timestamp) => ({
+  ...Object.fromEntries((stage.depends_on || []).map((dependency) => [dependency, { generation: 1, added_at: stage.created_at || timestamp }])),
+  ...(stage.dependency_epochs || {}),
+});
+const targetGenerations = (stages, sourceStage, targets) => Object.fromEntries(targets.map((target) => {
+  const dependent = stages.find((stage) => stage.stage === target);
+  return [target, dependent.dependency_epochs?.[sourceStage]?.generation || 1];
+}));
+const assertProspectiveDependencyGraph = (stages) => {
+  const byId = new Map(stages.map((stage) => [stage.stage, stage]));
+  const visiting = new Set();
+  const visited = new Set();
+  const visit = (stage) => {
+    if (visiting.has(stage)) fail(ERROR_CODES.DEPENDENCY_CYCLE, "Stage dependency cycle detected", { stage });
+    if (visited.has(stage)) return;
+    visiting.add(stage);
+    for (const dependency of byId.get(stage).depends_on) {
+      if (!byId.has(dependency)) fail(ERROR_CODES.NOT_FOUND, `Stage dependency not found: ${dependency}`, { dependency });
+      visit(dependency);
+    }
+    visiting.delete(stage);
+    visited.add(stage);
+  };
+  for (const stage of byId.keys()) visit(stage);
+};
+const assertDependencyMutationStage = (stage, role) => {
+  if (!["planned", "in_progress"].includes(stage.status)) fail(ERROR_CODES.INVALID_STATE, `${role} stage must be planned or in progress`, { stage: stage.stage, status: stage.status });
+};
+const boundedList = (value, name) => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 20 || value.some((item) => typeof item !== "string" || !item.trim() || item.trim().length > 500)) fail(ERROR_CODES.INVALID_ARGUMENT, `${name} must contain at most 20 bounded non-empty strings`);
+  return value.map((item) => item.trim());
+};
 const enqueueCoverageNotices = (storage, publication) => {
   const coverage = publication?.candidate_record?.coverage;
   if (!coverage) return { queued: 0, skipped: 0 };
@@ -224,6 +259,7 @@ export class WorkContext {
       return { ...stage, description: stage.goal };
     });
     const ids = new Set(stages.map((item) => item.stage));
+    for (const stage of stages) if (stage.delegation && !ids.has(stage.delegation.dependent_stage)) fail(ERROR_CODES.STORAGE_ERROR, `Missing delegation dependent stage: ${stage.delegation.dependent_stage}`);
     const visiting = new Set();
     const visited = new Set();
     const visit = (stage) => {
@@ -425,6 +461,7 @@ export class WorkContext {
 
   candidates() { return new CandidateStore(this); }
   deliveries() { return new DeliveryStore(this); }
+  handoffs() { return new DependencyHandoffStore(this.storage); }
 
   createCandidate(workspace, title, message = null, options = {}) {
     return this.transact("candidate-create", () => this.result(this.candidates().create(workspace, title, message, options), ["local:candidates"]));
@@ -591,8 +628,9 @@ export class WorkContext {
        const committedCoverage = workflowPolicy ? this.candidates().committedCoverageProjection(workspace).by_stage[stage] || null : null;
        const deliveryContext = stage === "01" ? this.deliveries().projection(workspace) : null;
        const hasDeliveryContext = deliveryContext && (deliveryContext.committed.count || deliveryContext.environments.length || deliveryContext.unavailable);
-      const workspaceKnowledge = activeKnowledge(this.listKnowledge(workspace).data);
-      const execution = this.storage.readStageExecution(workspace, stage);
+       const workspaceKnowledge = activeKnowledge(this.listKnowledge(workspace).data);
+       const execution = this.storage.readStageExecution(workspace, stage);
+       const dependencyContext = stageRecord.data.depends_on.length ? this.handoffs().context(workspace, stage, this.listStages(workspace).data.stages) : null;
        const automaticFinish = automaticFinishAllowed(this.storage, workspace);
         const recommendations = capabilityRecommendations(this.storage, stageRecord.data, readCapabilityMappings(this.storage, { homeDir: this.options.capabilityProfilesHome }));
       return this.result({
@@ -630,6 +668,8 @@ export class WorkContext {
              ...(recommendations ? { capability_profiles: recommendations } : {}),
              ...(pendingCandidates ? { pending_candidates: pendingCandidates } : {}),
              ...(committedCoverage ? { committed_integration_coverage: committedCoverage } : {}),
+             ...(stageRecord.data.delegation ? { delegation_contract: stageRecord.data.delegation } : {}),
+             ...(dependencyContext ? { dependency_context: dependencyContext } : {}),
             ...(hasDeliveryContext ? { delivery_context: deliveryContext } : {}),
              ...(workflowPolicy ? { workflow_policy: workflowPolicy } : {}),
              lifecycle: { automatic_finish_allowed: automaticFinish },
@@ -681,6 +721,139 @@ export class WorkContext {
         : {};
       return this.result({ workspace, stage, status: "planned", session_started: false, resume_required: true, ...capabilityProfiles }, [stage]);
     });
+  }
+
+  delegateStage(workspace, delegatorStage, sessionId, title, requestedOutcome, options = {}) {
+    workspace = normalizeWorkspaceId(workspace);
+    delegatorStage = normalizeStageId(delegatorStage);
+    if (delegatorStage === "01") fail(ERROR_CODES.PLANNING_DEPENDENCY_FORBIDDEN, "Planning stage 01 cannot depend on delegated working stages");
+    if (!title?.trim()) fail(ERROR_CODES.INVALID_ARGUMENT, "Title is required");
+    if (!requestedOutcome?.trim() || requestedOutcome.trim().length > 4000) fail(ERROR_CODES.INVALID_ARGUMENT, "requestedOutcome must be a bounded non-empty string");
+    const dependsOn = (options.dependsOn || []).map(normalizeStageId);
+    if (!Array.isArray(options.dependsOn || []) || new Set(dependsOn).size !== dependsOn.length) fail(ERROR_CODES.INVALID_ARGUMENT, "dependsOn must contain unique stage IDs");
+    if (dependsOn.includes("01")) fail(ERROR_CODES.PLANNING_DEPENDENCY_FORBIDDEN, "Working stages cannot depend on Planning stage 01");
+    assertCapabilityProfile(options.executionProfile, "executionProfile");
+    assertCapabilityDepth(options.executionDepth, "executionDepth");
+    assertCapabilityClassification(options.classification);
+    assertCapabilityProfile(options.reviewProfile, "reviewProfile");
+    if (Boolean(options.executionProfile) !== Boolean(options.executionDepth)) fail(ERROR_CODES.INVALID_ARGUMENT, "executionProfile and executionDepth must be provided together");
+    return this.transact(`workspace-${workspace}`, () => {
+      const stages = this.listStages(workspace).data.stages;
+      const delegator = stages.find((item) => item.stage === delegatorStage);
+      if (!delegator) fail(ERROR_CODES.NOT_FOUND, "Delegating stage not found");
+      assertDependencyMutationStage(delegator, "Delegating");
+      assertActive(this.storage.readEvents(), workspace, delegatorStage, sessionId);
+      if (stages.length >= 99) fail(ERROR_CODES.INVALID_STATE, "A workspace cannot contain more than 99 stages");
+      const stage = String(Math.max(0, ...stages.map((item) => Number(item.stage))) + 1).padStart(2, "0");
+      if (dependsOn.includes(stage)) fail(ERROR_CODES.INVALID_ARGUMENT, "A stage cannot depend on itself");
+      if (dependsOn.some((dependency) => !stages.some((item) => item.stage === dependency))) fail(ERROR_CODES.NOT_FOUND, "dependsOn must reference existing stages");
+      if (dependsOn.some((dependency) => stages.find((item) => item.stage === dependency).status === "cancelled")) fail(ERROR_CODES.INVALID_STATE, "A delegated stage cannot depend on a cancelled stage");
+      const now = new Date().toISOString();
+      const prompt = options.prompt?.trim() || undefined;
+      const metadata = { schema: 1, workspace, stage, title: title.trim(), status: "planned", goal: options.goal || title.trim(), ...(prompt ? { prompt } : {}), depends_on: dependsOn, delegation: { schema: 1, dependent_stage: delegatorStage, requested_outcome: requestedOutcome.trim(), created_at: now }, owner: options.owner || actor(this.options), ...(options.executionProfile ? { execution_profile: options.executionProfile, execution_depth: options.executionDepth, execution_classification: options.classification || "explicit" } : {}), ...(options.reviewProfile ? { review_profile: options.reviewProfile } : {}), created_at: now, updated_at: now, tracker_links: [] };
+      const delegatorRecord = this.storage.readStage(workspace, delegatorStage);
+      delegatorRecord.data.depends_on = [...delegatorRecord.data.depends_on, stage].sort();
+      delegatorRecord.data.dependency_epochs = { ...dependencyEpochs(delegatorRecord.data, now), [stage]: { generation: 1, added_at: now } };
+      delegatorRecord.data.updated_at = now;
+      assertProspectiveDependencyGraph([...stages.filter((item) => item.stage !== delegatorStage), { ...delegator, depends_on: delegatorRecord.data.depends_on }, metadata]);
+      this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), metadata, body(title, options.goal || title, prompt));
+      this.storage.writeMarkdown(this.storage.stageFile(workspace, delegatorStage), delegatorRecord.data, delegatorRecord.body);
+      generateProjections(this.storage);
+      return this.result({ workspace, delegator_stage: delegatorStage, stage, status: "planned", dependency_added: true, delegation_contract: metadata.delegation, session_started: false, resume_required: true }, [workspace, delegatorStage, stage]);
+    });
+  }
+
+  addStageDependency(workspace, stage, dependency) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    dependency = normalizeStageId(dependency);
+    if (stage === "01") fail(ERROR_CODES.PLANNING_DEPENDENCY_FORBIDDEN, "Planning stage 01 cannot depend on working stages");
+    if (dependency === "01") fail(ERROR_CODES.PLANNING_DEPENDENCY_FORBIDDEN, "Working stages cannot depend on Planning stage 01");
+    if (stage === dependency) fail(ERROR_CODES.INVALID_ARGUMENT, "A stage cannot depend on itself");
+    return this.transact(`workspace-${workspace}`, () => {
+      const stages = this.listStages(workspace).data.stages;
+      const dependent = stages.find((item) => item.stage === stage);
+      const source = stages.find((item) => item.stage === dependency);
+      if (!dependent || !source) fail(ERROR_CODES.NOT_FOUND, "Both dependency stages must exist");
+      assertDependencyMutationStage(dependent, "Dependent");
+      if (source.status === "cancelled") fail(ERROR_CODES.INVALID_STATE, "A cancelled stage cannot become a dependency", { stage: dependency, status: source.status });
+      if (dependent.depends_on.includes(dependency)) fail(ERROR_CODES.DEPENDENCY_EDGE_EXISTS, "Stage dependency already exists", { stage, dependency });
+      const nextDependencies = [...dependent.depends_on, dependency].sort();
+      assertProspectiveDependencyGraph(stages.map((item) => item.stage === stage ? { ...item, depends_on: nextDependencies } : item));
+      const record = this.storage.readStage(workspace, stage);
+      const epochs = dependencyEpochs(record.data, new Date().toISOString());
+      const previous = epochs[dependency];
+      const addedAt = new Date().toISOString();
+      record.data.depends_on = nextDependencies;
+      record.data.dependency_epochs = { ...epochs, [dependency]: { generation: (previous?.generation || 0) + 1, added_at: addedAt } };
+      record.data.updated_at = addedAt;
+      this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), record.data, record.body);
+      generateProjections(this.storage);
+      return this.result({ workspace, stage, dependency, depends_on: nextDependencies, blocked: !isDependencySatisfied(source) }, [workspace, stage]);
+    });
+  }
+
+  removeStageDependency(workspace, stage, dependency) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    dependency = normalizeStageId(dependency);
+    return this.transact(`workspace-${workspace}`, () => {
+      const stages = this.listStages(workspace).data.stages;
+      const dependent = stages.find((item) => item.stage === stage);
+      if (!dependent) fail(ERROR_CODES.NOT_FOUND, "Dependent stage not found");
+      assertDependencyMutationStage(dependent, "Dependent");
+      if (!dependent.depends_on.includes(dependency)) fail(ERROR_CODES.DEPENDENCY_EDGE_NOT_FOUND, "Stage dependency does not exist", { stage, dependency });
+      const nextDependencies = dependent.depends_on.filter((item) => item !== dependency);
+      const record = this.storage.readStage(workspace, stage);
+      const removedAt = new Date().toISOString();
+      const epochs = dependencyEpochs(record.data, removedAt);
+      record.data.depends_on = nextDependencies;
+      record.data.dependency_epochs = { ...epochs, [dependency]: { ...epochs[dependency], removed_at: removedAt } };
+      record.data.updated_at = removedAt;
+      this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), record.data, record.body);
+      generateProjections(this.storage);
+      return this.result({ workspace, stage, dependency, depends_on: nextDependencies, historical_handoffs_retained: true }, [workspace, stage]);
+    });
+  }
+
+  handoffEvidence(workspace, input = {}) {
+    const candidateIds = input.candidateIds || [];
+    const commits = input.commits || [];
+    if (!Array.isArray(candidateIds) || candidateIds.length > 20 || candidateIds.some((item) => typeof item !== "string" || !/^CC-\d{6}$/.test(item)) || new Set(candidateIds).size !== candidateIds.length) fail(ERROR_CODES.INVALID_ARGUMENT, "candidateIds must contain unique candidate IDs");
+    if (!Array.isArray(commits) || commits.length > 20 || commits.some((item) => typeof item !== "string" || !/^[0-9a-f]{40,64}$/.test(item)) || new Set(commits).size !== commits.length) fail(ERROR_CODES.INVALID_ARGUMENT, "commits must contain unique full lowercase commit hashes");
+    const committed = this.candidates().projectionRecords(workspace).filter((candidate) => candidateIds.includes(candidate.candidate));
+    if (committed.length !== candidateIds.length || committed.some((candidate) => candidate.status !== "committed")) fail(ERROR_CODES.INVALID_STATE, "Handoff candidate evidence must reference committed candidates");
+    if (commits.length || committed.length) {
+      const repository = repositoryState(this.storage.projectRoot);
+      const evidenceCommits = [...commits, ...committed.map((candidate) => candidate.commit_hash)];
+      if (evidenceCommits.some((commit) => !isCommitAncestor(repository.root, commit, repository.head))) fail(ERROR_CODES.INVALID_STATE, "Handoff evidence must reference committed ancestors of HEAD");
+    }
+    return { candidates: committed.map((candidate) => ({ candidate: candidate.candidate, commit_hash: candidate.commit_hash })), commits };
+  }
+
+  publishDependencyHandoff(workspace, stage, sessionId, input = {}) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    if (!input.outcome?.trim() || input.outcome.trim().length > 4000) fail(ERROR_CODES.INVALID_ARGUMENT, "outcome must be a bounded non-empty string");
+    return this.transact(`workspace-${workspace}`, () => {
+      const stages = this.listStages(workspace).data.stages;
+      const source = stages.find((item) => item.stage === stage);
+      if (!source) fail(ERROR_CODES.NOT_FOUND, "Source stage not found");
+      assertDependencyMutationStage(source, "Source");
+      assertActive(this.storage.readEvents(), workspace, stage, sessionId);
+      const targets = directDependents(stages, stage);
+      if (!targets.length) fail(ERROR_CODES.DEPENDENCY_TARGET_REQUIRED, "The source stage has no formal direct dependents");
+      const record = this.handoffs().append(workspace, { type: "handoff", kind: "intermediate", sourceStage: stage, targetStages: targets, targetGenerations: targetGenerations(stages, stage, targets), outcome: input.outcome, evidence: this.handoffEvidence(workspace, input), verification: boundedList(input.verification, "verification"), blockers: boundedList(input.blockers, "blockers"), actor: actor(this.options), sourceSessionId: sessionId });
+      generateProjections(this.storage);
+      return this.result({ workspace, stage, handoff: record }, [workspace, this.storage.dependencyHandoffsFile(workspace)]);
+    });
+  }
+
+  readDependencyContext(workspace, stage) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    const stages = this.listStages(workspace).data.stages;
+    return { ok: true, data: { workspace, stage, ...this.handoffs().context(workspace, stage, stages) } };
   }
 
   setStageProfiles(workspace, stage, profiles = {}) {
@@ -973,14 +1146,18 @@ export class WorkContext {
       const record = this.storage.readStage(workspace, stage);
       if (record.data.status === "archived") return this.result({ workspace, stage, status: "archived" }, []);
       if (activeSession(this.storage.readEvents(), workspace, stage)) fail(ERROR_CODES.ACTIVE_SESSION_EXISTS, "Cannot archive a stage with an active session");
+      const stages = this.listStages(workspace).data.stages;
+      const wasSatisfied = isDependencySatisfied(record.data);
+      const targets = directDependents(stages, stage);
       const archivedAt = new Date().toISOString();
       const entry = { action: "archived", at: archivedAt, actor: actor(this.options), previous_status: record.data.status };
       record.data.status = "archived";
       record.data.archive_history = [...(record.data.archive_history || []), entry];
       record.data.updated_at = archivedAt;
       this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), record.data, appendHistory(record.body, "Archive History", `${archivedAt}: archived from ${entry.previous_status}`));
+      const dependencyStatus = !wasSatisfied && targets.length ? this.handoffs().append(workspace, { type: "status", sourceStage: stage, targetStages: targets, targetGenerations: targetGenerations(stages, stage, targets), satisfied: true, reason: "archived", createdAt: archivedAt, actor: actor(this.options) }) : null;
       generateProjections(this.storage);
-      return this.result({ workspace, stage, status: "archived" }, [workspace, stage]);
+      return this.result({ workspace, stage, status: "archived", ...(dependencyStatus ? { dependency_status: dependencyStatus } : {}) }, [workspace, stage, ...(dependencyStatus ? [this.storage.dependencyHandoffsFile(workspace)] : [])]);
     });
   }
 
@@ -1003,13 +1180,16 @@ export class WorkContext {
       record.data.archive_history = [...(record.data.archive_history || []), entry];
       record.data.updated_at = restoredAt;
       this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), record.data, appendHistory(record.body, "Archive History", `${restoredAt}: restored to ${restoredStatus}; ${reason.trim()}`));
+      const stages = this.listStages(workspace).data.stages;
+      const targets = directDependents(stages, stage);
+      const dependencyStatus = !isDependencySatisfied(record.data) && targets.length ? this.handoffs().append(workspace, { type: "status", sourceStage: stage, targetStages: targets, targetGenerations: targetGenerations(stages, stage, targets), satisfied: false, reason: "restored", createdAt: restoredAt, actor: actor(this.options) }) : null;
       if (workspaceRecord.data.status === "completed" && ["planned", "in_progress"].includes(restoredStatus)) {
         workspaceRecord.data.status = "in_progress";
         workspaceRecord.data.updated_at = restoredAt;
         this.storage.writeMarkdown(this.storage.workspaceFile(workspace), workspaceRecord.data, workspaceRecord.body);
       }
       generateProjections(this.storage);
-      return this.result({ workspace, stage, status: restoredStatus, restore: entry, session_started: false, resume_required: ["planned", "in_progress"].includes(restoredStatus) }, [workspace, stage]);
+      return this.result({ workspace, stage, status: restoredStatus, restore: entry, session_started: false, resume_required: ["planned", "in_progress"].includes(restoredStatus), ...(dependencyStatus ? { dependency_status: dependencyStatus } : {}) }, [workspace, stage, ...(dependencyStatus ? [this.storage.dependencyHandoffsFile(workspace)] : [])]);
     });
   }
 
@@ -1159,6 +1339,8 @@ export class WorkContext {
       if (record.data.status !== "completed") fail(ERROR_CODES.INVALID_STATE, "Only completed stages can be reopened", { status: record.data.status });
       const reopenedAt = new Date().toISOString();
       const previousResult = stageResult(record);
+      const stages = this.listStages(workspace).data.stages;
+      const targets = directDependents(stages, stage);
       const entry = { at: reopenedAt, reason: reason.trim(), actor: actor(this.options), ...(previousResult ? { previous_result: previousResult } : {}) };
       record.data.status = "in_progress";
       record.data.reopen_history = [...(record.data.reopen_history || []), entry];
@@ -1168,13 +1350,14 @@ export class WorkContext {
       const priorResult = previousResult ? `\n  Previous result: ${previousResult}` : "";
       const archiveHistory = record.body.match(/\n## Archive History[\s\S]*?(?=\n## (?:Result|Reopen History)|$)/)?.[0] || "";
       this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), record.data, `${body(record.data.title, record.data.goal, record.data.prompt).trimEnd()}${history}\n- ${reopenedAt}: ${reason.trim()}${priorResult}\n${archiveHistory}`);
+      const dependencyStatus = targets.length ? this.handoffs().append(workspace, { type: "status", sourceStage: stage, targetStages: targets, targetGenerations: targetGenerations(stages, stage, targets), satisfied: false, reason: "reopened", createdAt: reopenedAt, actor: actor(this.options) }) : null;
       if (workspaceRecord.data.status === "completed") {
         workspaceRecord.data.status = "in_progress";
         workspaceRecord.data.updated_at = reopenedAt;
         this.storage.writeMarkdown(this.storage.workspaceFile(workspace), workspaceRecord.data, workspaceRecord.body);
       }
       generateProjections(this.storage);
-      return this.result({ workspace, stage, status: "in_progress", reopen: entry, session_started: false, resume_required: true }, [workspace, stage]);
+      return this.result({ workspace, stage, status: "in_progress", reopen: entry, session_started: false, resume_required: true, ...(dependencyStatus ? { dependency_status: dependencyStatus } : {}) }, [workspace, stage, ...(dependencyStatus ? [this.storage.dependencyHandoffsFile(workspace)] : [])]);
     });
   }
 
@@ -1202,15 +1385,24 @@ export class WorkContext {
       ] : [];
       const active = activeSession(events, workspace, stage);
       if (!active || active.session_id !== sessionId) fail(active ? ERROR_CODES.ACTIVE_SESSION_EXISTS : ERROR_CODES.SESSION_NOT_ACTIVE, active ? "Another active session owns this stage" : "Session is not active");
+      const stages = this.listStages(workspace).data.stages;
+      const targets = directDependents(stages, stage);
+      const result = options.result?.trim() || "Stage completed.";
+      const handoffOutcome = options.handoffOutcome?.trim() || result;
+      if (targets.length && (!handoffOutcome || handoffOutcome.length > 4000)) fail(ERROR_CODES.INVALID_ARGUMENT, "handoffOutcome must be a bounded non-empty summary when the final result exceeds the handoff limit");
+      const evidence = this.handoffEvidence(workspace, options);
+      const verification = boundedList(options.verification, "verification");
+      const blockers = boundedList(options.blockers, "blockers");
       this.writeEvents([event("session.closed", workspace, stage, active.ordinal, sessionId, actor(this.options), { reason: "stage_completed" })]);
       current.data.status = "completed";
       current.data.updated_at = new Date().toISOString();
-      this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), current.data, `${current.body}\n\n## Result\n\n${options.result || "Stage completed."}`);
+      this.storage.writeMarkdown(this.storage.stageFile(workspace, stage), current.data, `${current.body}\n\n## Result\n\n${result}`);
+      const finalHandoff = targets.length ? this.handoffs().append(workspace, { type: "handoff", kind: "final", sourceStage: stage, targetStages: targets, targetGenerations: targetGenerations(stages, stage, targets), outcome: handoffOutcome, evidence, verification, blockers, createdAt: current.data.updated_at, actor: actor(this.options), sourceSessionId: sessionId }) : null;
       generateProjections(this.storage);
       const promptReview = this.listStages(workspace).data.stages
         .filter((item) => Number(item.stage) > Number(stage) && !["completed", "archived"].includes(item.status))
         .map(({ stage: id, title, description, prompt, status }) => ({ stage: id, title, description, prompt: prompt || null, status }));
-      const data = { session_id: sessionId, workspace, stage, state: "closed", status: "completed", next_stage_started: false, knowledge_review: knowledgeReview, knowledge_entries: knowledgeEntries.length, active_knowledge_entries: activeKnowledge(knowledgeEntries).length, prompt_review: promptReview, ...(executionData ? { execution_state: executionData, execution_warnings: executionWarnings } : {}) };
+      const data = { session_id: sessionId, workspace, stage, state: "closed", status: "completed", next_stage_started: false, knowledge_review: knowledgeReview, knowledge_entries: knowledgeEntries.length, active_knowledge_entries: activeKnowledge(knowledgeEntries).length, prompt_review: promptReview, ...(finalHandoff ? { final_handoff: finalHandoff } : {}), ...(executionData ? { execution_state: executionData, execution_warnings: executionWarnings } : {}) };
       const incompleteStages = this.listStages(workspace).data.stages.filter((item) => !["completed", "archived"].includes(item.status));
       const next = incompleteStages.length ? null : {
         action: "workspace_finish",
@@ -1218,15 +1410,15 @@ export class WorkContext {
         command: `/wc workspace finish ${workspace}`,
         reason: "All workspace stages are completed",
       };
-      return this.result(data, [workspace, stage], next);
+      return this.result(data, [workspace, stage, ...(finalHandoff ? [this.storage.dependencyHandoffsFile(workspace)] : [])], next);
     });
   }
 
   help(command = "") {
     return this.result({
       command,
-      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|workspace commit-mode|stage commit-mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate confirm-coverage|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
-       note: "Workspace commit mode is manual or per_item; stages may override or clear to inherit it. Read the effective mode immediately before each direct commit or candidate fallback because this agent-policy preflight is not atomic Git enforcement. Per-item mode authorizes commits only for explicit coherent Current-item boundaries and does not make complete-current perform Git work. A committed integration candidate is a narrow substitute only after explicit revision-safe multi-stage coverage confirmation; relations alone remain traceability. Execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
+      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|workspace commit-mode|stage commit-mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate confirm-coverage|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage delegate|stage dependency add|stage dependency remove|stage dependency publish|stage dependency read|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
+       note: "Workspace commit mode is manual or per_item; stages may override or clear to inherit it. Read the effective mode immediately before each direct commit or candidate fallback because this agent-policy preflight is not atomic Git enforcement. Per-item mode authorizes commits only for explicit coherent Current-item boundaries and does not make complete-current perform Git work. A committed integration candidate is a narrow substitute only after explicit revision-safe multi-stage coverage confirmation; relations alone remain traceability. Dependency delegation atomically creates a source stage and edge; explicit intermediate and final handoffs are bounded context only, while lifecycle states remain authoritative for satisfaction and no notice advances execution or lifecycle. Execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
     }, []);
   }
 

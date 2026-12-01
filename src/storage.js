@@ -54,6 +54,19 @@ const validArchiveHistory = (history) => Array.isArray(history) && history.every
   && (item.previous_status === undefined || ["planned", "in_progress", "completed", "cancelled"].includes(item.previous_status))
   && (item.restored_status === undefined || ["planned", "in_progress", "completed", "cancelled"].includes(item.restored_status))
   && (item.action === "archived" ? item.previous_status !== undefined && item.reason === undefined && item.restored_status === undefined : requiredString(item, "reason") && item.restored_status !== undefined && item.previous_status === undefined));
+const validDelegation = (delegation) => delegation && typeof delegation === "object" && !Array.isArray(delegation)
+  && Object.keys(delegation).every((key) => ["schema", "dependent_stage", "requested_outcome", "created_at"].includes(key))
+  && delegation.schema === 1 && /^\d{2}$/.test(delegation.dependent_stage)
+  && requiredString(delegation, "requested_outcome") && delegation.requested_outcome === delegation.requested_outcome.trim()
+  && delegation.requested_outcome.length <= 4000 && validTimestamp(delegation.created_at);
+const validDependencyEpochs = (epochs, dependsOn) => epochs && typeof epochs === "object" && !Array.isArray(epochs)
+  && Object.keys(epochs).length <= 98
+  && Object.entries(epochs).every(([stage, item]) => /^\d{2}$/.test(stage) && item && typeof item === "object" && !Array.isArray(item)
+    && Object.keys(item).every((key) => ["generation", "added_at", "removed_at"].includes(key))
+    && Number.isInteger(item.generation) && item.generation > 0 && item.generation <= 1000000
+    && validTimestamp(item.added_at) && (item.removed_at === undefined || (validTimestamp(item.removed_at) && Date.parse(item.removed_at) >= Date.parse(item.added_at)))
+    && (dependsOn.includes(stage) ? item.removed_at === undefined : item.removed_at !== undefined))
+  && dependsOn.every((stage) => Object.hasOwn(epochs, stage));
 const validEvents = new Set(["session.started", "session.renamed", "session.handed_off", "session.closed", "session.abandoned"]);
 const validateEvent = (item) => {
   if (!item || item.schema !== 1 || Object.keys(item).some((key) => !["schema", "event_id", "event", "occurred_at", "session_id", "workspace", "stage", "ordinal", "actor", "data"].includes(key)) || !validEvents.has(item.event) || typeof item.event_id !== "string" || !item.event_id.trim() || !validTimestamp(item.occurred_at) || typeof item.session_id !== "string" || !item.session_id.trim() || !/^\d{6}$/.test(item.workspace) || !/^\d{2}$/.test(item.stage) || !Number.isInteger(item.ordinal) || item.ordinal < 1 || typeof item.actor !== "string" || !item.actor.trim() || !item.data || typeof item.data !== "object" || Array.isArray(item.data)) fail(ERROR_CODES.STORAGE_ERROR, "Invalid session event");
@@ -91,7 +104,7 @@ export const validateEventStream = (events) => {
   }
 };
 function validateMetadata(data, kind, workspace, stage = null) {
-  const allowed = kind === "workspace" ? ["schema", "workspace", "title", "status", "mode", "commit_mode", "created_at", "updated_at", "tracker_links", "reopen_history"] : ["schema", "workspace", "stage", "title", "status", "goal", "prompt", "depends_on", "owner", "commit_mode", "execution_profile", "execution_depth", "execution_classification", "review_profile", "created_at", "updated_at", "tracker_links", "reopen_history", "archive_history"];
+  const allowed = kind === "workspace" ? ["schema", "workspace", "title", "status", "mode", "commit_mode", "created_at", "updated_at", "tracker_links", "reopen_history"] : ["schema", "workspace", "stage", "title", "status", "goal", "prompt", "depends_on", "dependency_epochs", "delegation", "owner", "commit_mode", "execution_profile", "execution_depth", "execution_classification", "review_profile", "created_at", "updated_at", "tracker_links", "reopen_history", "archive_history"];
   if (Object.keys(data).some((key) => !allowed.includes(key)) || data.schema !== 1 || !requiredString(data, "workspace") || !/^\d{6}$/.test(data.workspace) || data.workspace !== workspace) fail(ERROR_CODES.STORAGE_ERROR, `Invalid ${kind} metadata`);
   if (!requiredString(data, "title") || !validTimestamp(data.created_at) || !validTimestamp(data.updated_at) || Date.parse(data.updated_at) < Date.parse(data.created_at) || !Array.isArray(data.tracker_links)) fail(ERROR_CODES.STORAGE_ERROR, `Invalid ${kind} metadata`);
   if (!validTrackerLinks(data.tracker_links) || data.tracker_links.some((link) => !link.provider.trim() || !link.project.trim() || ((link.provider === "gitlab" || link.provider === "github") ? (!Number.isInteger(link.iid) || link.iid < 1) : !link.key?.trim()))) fail(ERROR_CODES.STORAGE_ERROR, `Invalid ${kind} tracker links`);
@@ -103,8 +116,10 @@ function validateMetadata(data, kind, workspace, stage = null) {
     || (data.prompt !== undefined && !requiredString(data, "prompt")) || !requiredString(data, "owner")
     || !Array.isArray(data.depends_on) || new Set(data.depends_on).size !== data.depends_on.length
     || data.depends_on.includes(data.stage) || data.depends_on.some((item) => typeof item !== "string" || !/^\d{2}$/.test(item))
+    || (data.dependency_epochs !== undefined && !validDependencyEpochs(data.dependency_epochs, data.depends_on))
     || (data.reopen_history !== undefined && !validReopenHistory(data.reopen_history))
     || (data.archive_history !== undefined && !validArchiveHistory(data.archive_history))
+    || (data.delegation !== undefined && (!validDelegation(data.delegation) || data.delegation.dependent_stage === data.stage))
     || (data.execution_profile !== undefined && !CAPABILITY_PROFILES.includes(data.execution_profile))
     || (data.execution_depth !== undefined && !CAPABILITY_DEPTHS.includes(data.execution_depth))
     || (data.execution_classification !== undefined && !CAPABILITY_CLASSIFICATIONS.includes(data.execution_classification))
@@ -161,6 +176,7 @@ export class FileStorage {
   knowledgeFile(id) { return path.join(this.workspaceDir(id), "KNOWLEDGE.md"); }
   stageFile(id, stage) { return path.join(this.workspaceDir(id), "stages", `${stage}.md`); }
   stageExecutionFile(id, stage) { return path.join(this.workspaceDir(id), "stages", `${stage}.execution.json`); }
+  dependencyHandoffsFile(id) { return path.join(this.workspaceDir(id), "dependency-handoffs.json"); }
   sessionFile() { return path.join(this.personalRoot, "sessions.jsonl"); }
   lockPath(name = "write") { return path.join(this.root, ".locks", `${name}.lock`); }
   readWorkspace(id) { const record = this.readCanonical(this.workspaceFile(id)); validateMetadata(record.data, "workspace", id); return record; }

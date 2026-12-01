@@ -66,6 +66,7 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
         ...stageCapabilityProfiles(context.storage, stage, capabilityMappings),
         ...(candidateProjection?.by_stage[stage.stage] ? { candidates: candidateProjection.by_stage[stage.stage] } : {}),
         ...(coverageProjection?.by_stage[stage.stage] ? { committed_coverage: coverageProjection.by_stage[stage.stage] } : {}),
+        ...(stage.depends_on.length ? { dependency_context: context.handoffs().context(record.workspace, stage.stage, listed.stages) } : {}),
         current: stage.stage === currentStage,
       })),
     currentStage,

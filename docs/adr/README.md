@@ -13,6 +13,7 @@ This directory records the package and OpenCode integration decisions.
 - [ADR-0010: Repository-local commit-all integration](0010-repository-local-commit-all.md)
 - [ADR-0011: Configurable checklist commit mode](0011-configurable-checklist-commit-mode.md)
 - [ADR-0012: Confirmed integration candidate coverage](0012-confirmed-integration-candidate-coverage.md)
+- [ADR-0013: Dependency delegation and structured handoffs](0013-dependency-delegation-and-structured-handoffs.md)
 
 The filesystem core and storage implementation remain the package source of
 truth. Server and TUI integrations import package exports, and projects do not

@@ -53,6 +53,14 @@ const stageCoverageText = (stage) => {
   const others = item.covered_stages.filter((covered) => covered !== stage.id);
   return `Published Current: ${item.candidate} · ${item.commit_hash.slice(0, 8)}${others.length ? ` · also ${others.join(", ")}` : ""}`;
 };
+const stageHandoffText = (stage) => {
+  const context = stage.dependency_context;
+  if (!context) return null;
+  const state = context.blocked ? "blocked" : "satisfied";
+  if (!context.handoffs?.count) return `Dependencies: ${state}`;
+  const latest = context.handoffs.items[0];
+  return `Dependencies: ${state} · Handoff: ${latest.kind} from ${latest.source_stage}${context.handoffs.count > 1 ? ` · ${context.handoffs.count} total` : ""}`;
+};
 export const checklistSummaryText = (execution) => {
   if (!execution) return null;
   const done = execution.completed?.length || 0;
@@ -111,7 +119,7 @@ const renderStagesContent = (result, theme, runtime = defaultRuntime, attention,
         stage.tracker_links?.length && `Tasks: ${stage.tracker_links.map(trackerLinkText).join(", ")}`,
         stage.depends_on?.length && `Deps: ${formatStageIds(stage.depends_on)}`,
       ].filter(Boolean).join(" · ");
-      const metadata = showDependencies ? [recommendation, stage.commit_mode && `Commits: ${stage.commit_mode.replace("_", "-")} (override)`, stageMetadata, stageCandidateText(stage), stageCoverageText(stage), stage.current && checklistSummaryText(stage.execution)].filter(Boolean).join("\n") : "";
+      const metadata = showDependencies ? [recommendation, stage.commit_mode && `Commits: ${stage.commit_mode.replace("_", "-")} (override)`, stageMetadata, stageHandoffText(stage), stageCandidateText(stage), stageCoverageText(stage), stage.current && checklistSummaryText(stage.execution)].filter(Boolean).join("\n") : "";
       const attentionSignal = attentionSummaryText(unread);
       const onMouseDown = (event) => {
         if (event?.button != null && event.button !== 0) return;
@@ -392,7 +400,7 @@ export const checklistOptions = (execution, width = 80) => {
     : value;
   const option = (value, section, index, title, category) => {
     const entry = item(value, section, index);
-    return { title: title(entry.text), value: `execution-${entry.id}`, category, ...(entry.details ? { details: entry.details } : {}) };
+    return { title: title(entry.text), value: `execution-${entry.id}`, category, ...(entry.details ? { guidance: entry.details } : {}) };
   };
   const options = [];
   const current = execution.current || structuredItems("remaining")[0];
@@ -445,10 +453,10 @@ export const openChecklistDialog = (api, result) => {
     options: checklistOptions(current.execution, width),
     onSelect: (option) => {
       if (option.value === "close") api.ui.dialog.clear?.();
-      else if (option.details) api.ui.dialog.replace(() => api.ui.DialogSelect({
+      else if (option.guidance) api.ui.dialog.replace(() => api.ui.DialogSelect({
         title: `Checklist details · ${option.title}`,
         placeholder: "Details",
-        options: checklistDetailsOptions(option.details, width),
+        options: checklistDetailsOptions(option.guidance, width),
         onSelect: (detailOption) => { if (detailOption.value === "back") showChecklist(); },
       }));
     },

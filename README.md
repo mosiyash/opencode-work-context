@@ -70,6 +70,49 @@ only when the workspace Planning-stage prompt includes this standalone line:
 AUTO_STAGE_FINISH: allowed
 ```
 
+### Delegate Work Between Stages
+
+An active working stage can atomically create a delegated stage and become
+formally dependent on it:
+
+```text
+/wc stage delegate 000001 02 "Research compatibility" "Return a verified compatibility finding" "Inspect the supported versions and run focused checks."
+```
+
+The new stage receives a bounded delegation contract. The delegating stage
+keeps its active session, but becomes blocked for resume and finish until the
+new dependency reaches a lifecycle-satisfied state. Planning stage 01 cannot
+participate in working-stage dependencies. Existing actionable stages can be
+linked or unlinked explicitly with `stage dependency add` and `stage dependency
+remove`; cycle checks and the repository transaction prevent partial graph
+updates.
+
+While work is still in progress, the active dependency stage may publish a
+bounded intermediate result without finishing:
+
+```text
+/wc stage dependency publish 000001 03 "Compatibility is viable; browser coverage remains"
+/wc stage dependency read 000001 02
+```
+
+An explicit `stage finish` publishes exactly one immutable final handoff to all
+formal direct dependents. Handoffs contain only a concise outcome, explicit
+committed candidate or commit evidence, verification, blockers, source and
+target stages, and identity/timestamp fields. They never contain transcripts,
+raw diffs, secrets, or an unbounded copy of another stage's execution state.
+Updating a completed stage result later does not rewrite the historical final
+handoff.
+
+An already-active dependent receives a targeted one-time system notice before
+its next model request. Resume context and expanded sidebar details provide the
+durable fallback. Intermediate handoffs do not satisfy dependencies, and no
+handoff advances Current, finishes a stage, starts downstream work, switches a
+session, or submits an unsolicited prompt. Removing an edge retires its pending
+delivery and current projection. Re-adding the same edge creates a new
+generation, so old handoffs do not reappear. The bounded audit trail compacts
+sufficiently old non-current records into a content-digest summary before
+storage limits could block lifecycle work.
+
 ### Acknowledge A Manual Commit
 
 When you commit shared in-progress work while an active stage is running, tell

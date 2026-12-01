@@ -44,7 +44,8 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
     const delivery = deliveryProjection.committed.count || deliveryProjection.environments.length || deliveryProjection.unavailable
       ? { committed: deliveryProjection.committed.count, plan_needed: deliveryProjection.plan_needed, environments: deliveryProjection.environments, ...(deliveryProjection.unavailable ? { unavailable: true } : {}) }
       : null;
-    const visibleStages = context.listStages(session.workspace).data.stages
+    const allStages = context.listStages(session.workspace).data.stages;
+    const visibleStages = allStages
       .filter((stage) => stage.status !== "archived")
       .sort((left, right) => Number(left.stage) - Number(right.stage));
     const visibleStageIds = new Set(visibleStages.map((stage) => stage.stage));
@@ -60,8 +61,9 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
          ...(stage.commit_mode ? { commit_mode: stage.commit_mode } : {}),
         ...stageCapabilityProfiles(context.storage, stage, capabilityMappings),
         ...(candidateProjection?.by_stage[stage.stage] ? { candidates: candidateProjection.by_stage[stage.stage] } : {}),
-        ...(coverageProjection?.by_stage[stage.stage] ? { committed_coverage: coverageProjection.by_stage[stage.stage] } : {}),
-        current: stage.stage === session.stage,
+         ...(coverageProjection?.by_stage[stage.stage] ? { committed_coverage: coverageProjection.by_stage[stage.stage] } : {}),
+         ...(stage.depends_on.length ? { dependency_context: context.handoffs().context(session.workspace, stage.stage, allStages) } : {}),
+         current: stage.stage === session.stage,
       }));
     const currentStage = stages.some((stage) => stage.current) ? session.stage : null;
     if (currentStage) {

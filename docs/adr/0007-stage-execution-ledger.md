@@ -94,7 +94,10 @@ The read-only TUI presents a concise progress summary and an optional checklist
 dialog. The dialog separates Current, Queued, Completed, Blockers, Verification,
 Scope, and Decisions without implying that completing a checklist controls the
 stage lifecycle. Selecting an item with details opens a read-only detail view;
-the sidebar and checklist list retain compact labels.
+the sidebar and checklist list retain compact labels. Dialog options keep this
+guidance in plugin-private metadata rather than the host's reserved `details`
+field, so long guidance cannot consume the label row as a one-character-wide
+column.
 
 ## Consequences
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createToolDefinitions } from "../src/tool-definitions.js";
 import { contextFor, runtimeSelfReport, titleFor } from "../src/opencode-adapter.js";
 import { readTuiState } from "./tui-state.js";
-import { appendIntegrationNotices, canAppendIntegrationNotices, consumeIntegrationNotices } from "../src/integration-notices.js";
+import { appendDependencyNotices, appendIntegrationNotices, canAppendIntegrationNotices, consumeDependencyNotices, consumeIntegrationNotices } from "../src/integration-notices.js";
 import { withLock } from "../src/storage.js";
 
 export default async ({ client, directory, worktree }) => ({
@@ -19,13 +19,19 @@ export default async ({ client, directory, worktree }) => ({
       if (!fs.existsSync(context.storage.root)) return;
       const notices = withLock(context.storage.lockPath("write"), () => {
         const finding = context.diagnoseSessionAssociations(sessionID).data.findings[0];
-        if (finding) return [];
+        if (finding) return { integration: [], dependency: [] };
         const session = context.sessionByOpenCodeId(sessionID);
-        if (!session) return [];
+        if (!session) return { integration: [], dependency: [] };
         const coverage = context.candidates().committedCoverageProjection(session.workspace).by_stage[session.stage]?.items || [];
-        return consumeIntegrationNotices(projectRoot, sessionID, { personalRoot: context.storage.personalRoot, coverage });
+        const stages = context.listStages(session.workspace).data.stages;
+        const stage = stages.find((item) => item.stage === session.stage);
+        return {
+          integration: consumeIntegrationNotices(projectRoot, sessionID, { personalRoot: context.storage.personalRoot, coverage }),
+          dependency: consumeDependencyNotices(projectRoot, sessionID, { personalRoot: context.storage.personalRoot, records: context.handoffs().read(session.workspace).records, dependencies: stage?.depends_on || [], dependencyGenerations: Object.fromEntries((stage?.depends_on || []).map((dependency) => [dependency, stage.dependency_epochs?.[dependency]?.generation || 1])) }),
+        };
       }, { owner: "work-context integration notice", session: sessionID });
-      appendIntegrationNotices(output.system, notices);
+      appendIntegrationNotices(output.system, notices.integration);
+      appendDependencyNotices(output.system, notices.dependency);
     } catch {
       // Local notice delivery is best effort and must not interrupt a model request.
     }

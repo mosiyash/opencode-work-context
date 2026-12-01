@@ -3,7 +3,7 @@ description: Explicit work-context lifecycle commands backed by structured tools
 subtask: false
 ---
 
-<!-- opencode-work-context-protocol: {"schema":1,"major":1,"minor":6,"descriptor_hash":"sha256:f36697c79f083633f0afeeb4a7701f40abf261e488c967fc868867288d11262c"} -->
+<!-- opencode-work-context-protocol: {"schema":1,"major":1,"minor":7,"descriptor_hash":"sha256:b3c01c7ef3cad00e9c75f13a20fdb8785922afbfb2d240b9925d7bf9fe28209f"} -->
 
 Interpret `/wc $ARGUMENTS` as an explicit work-context operation. Use the matching
 `work_context_*` custom tool registered by the installed package plugin with structured arguments. Never edit work-context
@@ -57,6 +57,11 @@ Use these exact tool mappings; do not invent shortened tool names:
 - `profiles setup` -> ask for global or project scope and mapping values, then `work_context_configure_capability_profiles`
 - `profiles reset` -> ask for global or project scope and confirmation, then `work_context_reset_capability_profiles`
 - `stage add [<workspace>] ...` -> `work_context_add_stage` (optional `prompt`; infer missing execution capability and depth from the complete stage context before calling the tool)
+- `stage delegate [<workspace>] [<stage>] "title" "requested outcome" ["prompt"] ...` -> `work_context_delegate_stage`
+- `stage dependency add [<workspace>] [<stage>] <dependency>` -> `work_context_add_stage_dependency`
+- `stage dependency remove [<workspace>] [<stage>] <dependency>` -> `work_context_remove_stage_dependency`
+- `stage dependency publish [<workspace>] [<stage>] "outcome" [candidates <candidateId>...] [commits <sha>...] [verification JSON] [blockers JSON]` -> `work_context_publish_dependency_handoff`
+- `stage dependency read [<workspace>] [<stage>]` -> `work_context_read_dependency_context`
 - `stage profiles [<workspace>] [<stage>] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>|clear] [review <routine|implementation|architecture|security|review|clear>]` -> `work_context_set_stage_profiles`
 - `stage commit-mode [<workspace>] [<stage>] <manual|per_item|clear>` -> `work_context_set_stage_commit_mode`
 - `stage profiles refresh <workspace> [<stage>] [--include-explicit]` -> inspect current stage context, infer classifications, then `work_context_refresh_stage_profiles`
@@ -111,6 +116,11 @@ Supported syntax:
 - `profiles setup`
 - `profiles reset`
 - `stage add [<workspace>] "title" ["prompt"] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>] [review <routine|implementation|architecture|security|review>]`
+- `stage delegate [<workspace>] [<stage>] "title" "requested outcome" ["prompt"] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>] [review <routine|implementation|architecture|security|review>]`
+- `stage dependency add [<workspace>] [<stage>] <dependency>`
+- `stage dependency remove [<workspace>] [<stage>] <dependency>`
+- `stage dependency publish [<workspace>] [<stage>] "outcome" [candidates <candidateId>...] [commits <sha>...] [verification JSON] [blockers JSON]`
+- `stage dependency read [<workspace>] [<stage>]`
 - `stage profiles [<workspace>] [<stage>] [execution <routine|implementation|architecture|security|review> depth <light|standard|deep>|clear] [review <routine|implementation|architecture|security|review|clear>]`
 - `stage commit-mode [<workspace>] [<stage>] <manual|per_item|clear>`
 - `stage profiles refresh <workspace> [<stage>] [--include-explicit]`
@@ -139,6 +149,12 @@ Supported syntax:
 - zero, signs, decimals, whitespace, overlong values, and other non-digit identifier forms are invalid; a lone unpadded workspace ID is not reinterpreted under the one-identifier rule
 - `stage update-result` replaces an existing result and does not create a result for an unfinished stage
 - Planning stage 01 is a continuously available coordination surface, not a prerequisite gate; implementation, research, review, and other working stages must never depend on it
+- `stage delegate` requires the active delegating working-stage session and atomically creates one planned stage plus the edge from the delegator to that new dependency. The new stage receives a bounded delegation contract; the delegator remains active but may become blocked. A failure must leave neither a partial stage nor a partial edge
+- `stage dependency add|remove` applies only to planned or in-progress dependents, preserves the canonical dependent-to-dependency graph direction, rejects Planning, missing/cancelled sources, duplicates, self-edges, and cycles, and never stops an active dependent session. Every add creates a monotonically increasing edge generation; removal retires current delivery and projection, and re-adding the pair cannot resurrect older handoffs. Sufficiently old non-current audit records may be compacted into a bounded content-digest summary
+- `stage dependency publish` requires the active source-stage session and at least one formal direct dependent. It publishes an intermediate bounded outcome to every direct dependent without satisfying the dependency or changing any execution or lifecycle state. Candidate and commit evidence must be explicit and already committed
+- `stage dependency read` returns only direct dependency satisfaction and bounded current handoffs. Do not recursively inject another stage's prompt, execution ledger, or dependency tree
+- explicit `stage finish` atomically publishes one immutable final handoff when direct dependents exist. A later `stage update-result` changes the authoritative result but never rewrites the delivered final handoff; use a bounded `handoffOutcome` when a long result cannot fit the handoff contract
+- dependency handoffs and satisfied-boundary status changes use targeted at-most-once system notices for already-active unambiguous dependent sessions. Resume and sidebar context are the durable fallback. Delivery never submits a prompt, starts work, advances Current, changes lifecycle, or determines dependency satisfaction
 - execution recommendations have two independent portable fields: capability (`routine`, `implementation`, `architecture`, `security`, `review`) and depth (`light`, `standard`, `deep`)
 - when stage creation does not explicitly name capability and depth, infer both from title, description, prompt, dependencies, active workspace knowledge, and current execution state; pass `classification: inferred`; explicit user values pass `classification: explicit`
 - core and read-only UI never infer classifications; do not use keyword heuristics, mutate during resume, or invent values when the stage prompt is not actionable
@@ -166,6 +182,7 @@ Supported syntax:
 - when the saved prompt contains several clear deliverables, add `In this stage we will` with 2-5 short outcome-oriented bullets derived only from the prompt, previous result, and workspace knowledge; do not invent scope, and omit this block for a small stage
 - do not expose raw workspace/stage/session identifiers, ordinals, `ok` flags, or absent error codes in the user-facing resume summary
 - `resume.context.workspace_knowledge` contains every active durable knowledge entry for the workspace; treat it as established shared context, and do not repeat earlier analysis unless an entry is incomplete, contradicted, or needs verification
+- `resume.context.delegation_contract` gives a delegated source stage its bounded requested outcome. `resume.context.dependency_context` gives a dependent only direct lifecycle satisfaction plus bounded current handoffs. Treat both as established structured context, not permission to infer ownership or mutate another stage
 - when stage execution state exists, `resume.context.execution_state` is the current stage-local operational checkpoint. Its structured `current` and `queued` fields identify the active item and its ordered backlog; Current details are explicit on resume while queued presentation remains compact. Continue from it without rewriting the original prompt, and never copy it automatically into workspace knowledge or unrelated stages
 - Planning-stage resume may include `resume.context.delivery_context`, a bounded workspace-level summary of committed candidates and environment checkpoints; it is release coordination context, not stage ownership
 - when the user asks how to deploy from Planning, inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI; produce ordered prerequisites, deployment, verification, rollback, and unresolved blockers instead of assuming that push or one generic command is sufficient
