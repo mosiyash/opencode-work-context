@@ -55,12 +55,12 @@ Then create a task and its first stage in OpenCode:
 /wc resume 000001 02
 ```
 
-`stage add` creates a stage and, when run from a new OpenCode session that is
-not associated with a workspace, immediately enters the new stage in that
-session. From an already associated session it only creates a `planned` stage;
-use `/wc resume <workspace> <stage>` in a separate OpenCode session to enter it.
-Multiple sessions may work on the same non-terminal stage through explicit
-resume and handoff operations.
+`stage add` only creates a `planned` stage. It never starts a stage session or
+changes the invoking OpenCode session's current stage, regardless of whether
+that session is already associated with a workspace. Use
+`/wc resume <workspace> <stage>` in a separate OpenCode session to enter the new
+stage. Multiple sessions may work on the same non-terminal stage through
+explicit resume and handoff operations.
 
 Stages remain in progress until the user explicitly requests `/wc stage finish`.
 Do not infer that request from completed work. Automatic completion is allowed
