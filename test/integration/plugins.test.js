@@ -493,13 +493,18 @@ test("create tool does not switch from an existing workspace", async () => {
 
     assert.equal(first.ok, true);
     assert.equal(second.ok, true);
-    assert.notEqual(first.data.session_id, second.data.session_id);
+    assert.equal(second.data.session_id, null);
+    assert.equal(second.data.started, false);
+    assert.equal(second.data.next_action, "start_new_opencode_session_and_resume");
+    assert.equal(fixture.context.listStages(second.data.workspace).data.sessions.length, 0);
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared").workspace, first.data.workspace);
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", second.data.workspace), null);
 
     fixture.context.handoff(first.data.workspace, "01", first.data.session_id);
     const third = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Third" }, executeContext)).output);
     assert.equal(third.ok, true);
+    assert.equal(third.data.session_id, null);
+    assert.equal(fixture.context.listStages(third.data.workspace).data.sessions.length, 0);
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", third.data.workspace, null, null), null);
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", first.data.workspace, "01", null).session_id, first.data.session_id);
   } finally {
@@ -536,6 +541,21 @@ test("active-session tools target a resumed legacy affinity continuation", async
     assert.equal(renamed.ok, true);
     assert.equal(context.sessionById("internal-resumed").summary, "Resumed legacy session");
     assert.equal(context.sessionById("oc-legacy").state, "handed_off");
+  } finally { fixture.cleanup(); }
+});
+
+test("title refresh uses the active continuation of an immutable affinity", async () => {
+  const fixture = createFixture();
+  try {
+    const { context, root } = fixture;
+    context.createWorkspace("Title continuation", { workspace: "999918", sessionId: "internal-a", opencodeSessionId: "oc-title" });
+    context.handoff("999918", "01", "internal-a");
+    context.startSession("999918", "01", { sessionId: "internal-b", opencodeSessionId: "oc-title" });
+    const host = createSessionHost(root, "oc-title");
+    const hooks = await serverPlugin(host);
+
+    await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-title" });
+    assert.equal(host.title, "Planning\n999918 01/02");
   } finally { fixture.cleanup(); }
 });
 

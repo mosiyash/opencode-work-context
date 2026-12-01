@@ -311,6 +311,7 @@ export class WorkContext {
     const mode = options.mode === undefined ? "standard" : options.mode;
     if (!["standard", "startup"].includes(mode)) fail(ERROR_CODES.INVALID_ARGUMENT, "Workspace mode must be 'standard' or 'startup'");
     const requestedWorkspace = options.workspace;
+    const startSession = options.startSession !== false;
     return this.transact("workspace-create", () => {
       const workspace = requestedWorkspace === undefined ? this.nextWorkspace() : normalizeWorkspaceId(requestedWorkspace);
       const now = new Date().toISOString();
@@ -321,12 +322,25 @@ export class WorkContext {
       const planningGoal = "Clarify the work goal and constraints";
       const planningPrompt = "Diagnose and plan the task without functional changes. Planning stage 01 is a continuously available coordination surface, never a prerequisite gate: do not make implementation, research, review, or other working stages depend on it. Discuss possible solutions, record durable workspace-wide facts, decisions, constraints, important files, and risks through explicit knowledge operations, and decompose the work into the following stages. For each new implementation stage, write a separate detailed prompt with local context, concrete actions, constraints, completion criteria, and the expected result; do not duplicate shared knowledge that every stage receives in resume.context.workspace_knowledge. Ask clarifying questions only when genuinely blocked. Stages must remain in progress until the user explicitly requests stage finish. If the user explicitly agrees to automatic completion for this workspace, add the exact standalone line AUTO_STAGE_FINISH: allowed to this Planning-stage prompt.";
       this.storage.writeMarkdown(this.storage.stageFile(workspace, "01"), { schema: 1, workspace, stage: "01", title: "Planning", status: "in_progress", goal: planningGoal, prompt: planningPrompt, depends_on: [], owner: actor(this.options), created_at: now, updated_at: now, tracker_links: [] }, body("Planning", planningGoal, planningPrompt));
-      const sessionId = options.sessionId || randomUUID();
+       const sessionId = startSession ? options.sessionId || randomUUID() : null;
       const workflowPolicy = mode === "startup" && options.opencodeSessionId ? startupWorkflowPolicy() : null;
-       if (this.storage.readEvents().some((item) => item.session_id === sessionId)) fail(ERROR_CODES.CONFLICT, "Session ID already exists");
-       this.writeEvents([event("session.started", workspace, "01", 1, sessionId, actor(this.options), { summary: `planning ${title.trim()}`, opencode_session_id: options.opencodeSessionId || null, branch: options.branch || null })]);
-       initializeGitCheckpoint(this.storage, { workspace, stage: "01", sessionId });
-       generateProjections(this.storage);
+        if (startSession) {
+          if (this.storage.readEvents().some((item) => item.session_id === sessionId)) fail(ERROR_CODES.CONFLICT, "Session ID already exists");
+          this.writeEvents([event("session.started", workspace, "01", 1, sessionId, actor(this.options), { summary: `planning ${title.trim()}`, opencode_session_id: options.opencodeSessionId || null, branch: options.branch || null })]);
+          initializeGitCheckpoint(this.storage, { workspace, stage: "01", sessionId });
+        }
+        generateProjections(this.storage);
+       if (!startSession) return this.result({
+         workspace,
+         mode,
+         commit_mode: "manual",
+         stage: "01",
+         title: "Planning",
+         description: planningGoal,
+         session_id: null,
+         started: false,
+         next_action: "start_new_opencode_session_and_resume",
+       }, [workspace, "01"]);
       return this.result({
         workspace,
           mode,

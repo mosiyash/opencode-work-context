@@ -46,7 +46,10 @@ export default async ({ client, directory, worktree }) => ({
 async function updateSessionTitle(client, projectRoot, directory, sessionId) {
   try {
     const context = contextFor(projectRoot, sessionId);
-    const session = context.sessionAffinityByOpenCodeId(sessionId) || context.sessionById(sessionId);
+    const affinity = context.sessionAffinityByOpenCodeId(sessionId);
+    const session = affinity
+      ? context.sessionByOpenCodeId(sessionId, affinity.workspace, affinity.stage) || affinity
+      : context.sessionById(sessionId);
     if (!session) return;
     const title = titleFor(context, session.workspace, session.stage, sessionId, session, readTuiState(projectRoot).sidebar_dependencies === true);
     if (!title) return;

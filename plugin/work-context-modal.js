@@ -514,11 +514,13 @@ export const createWorkContextActionFlow = (api, { projectRoot, sessionId, read 
     const rank = { active: 0, handed_off: 1, abandoned: 2, closed: 3 };
     const entries = loaded.workspaces.flatMap((workspace) => (workspace.sessions || []).map((session) => ({ workspace, session })));
     if (!entries.length) { toast("No sessions found"); return; }
+    const currentRecord = entries.filter(({ session }) => nativeSessionId(session) === sessionId)
+      .sort((left, right) => (rank[left.session.state] ?? 9) - (rank[right.session.state] ?? 9)
+        || String(right.session.updated_at || "").localeCompare(String(left.session.updated_at || "")))[0]?.session;
     entries.sort((left, right) => {
-      const leftCurrent = nativeSessionId(left.session) === sessionId;
-      const rightCurrent = nativeSessionId(right.session) === sessionId;
-      if (leftCurrent) return -1;
-      if (rightCurrent) return 1;
+      const leftCurrent = left.session === currentRecord;
+      const rightCurrent = right.session === currentRecord;
+      if (leftCurrent !== rightCurrent) return leftCurrent ? -1 : 1;
       const leftAttention = attentionForSession(api, nativeSessionId(left.session));
       const rightAttention = attentionForSession(api, nativeSessionId(right.session));
       if (Boolean(leftAttention) !== Boolean(rightAttention)) return leftAttention ? -1 : 1;
@@ -527,7 +529,7 @@ export const createWorkContextActionFlow = (api, { projectRoot, sessionId, read 
     });
     const labels = { active: "Active", handed_off: "Handed off", abandoned: "Abandoned", closed: "Closed" };
     showSelect("Sessions", entries.map(({ workspace, session }) => {
-      const current = nativeSessionId(session) === sessionId;
+      const current = session === currentRecord;
       const unread = attentionForSession(api, nativeSessionId(session));
       return {
          title: `${attentionIndicatorText(unread)} ${workspace.id} ${sessionOrdinal(session)}  ${session.summary || "Work session"} · ${workspace.title}`.trim(),
