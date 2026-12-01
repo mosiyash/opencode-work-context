@@ -514,6 +514,22 @@ test("create tool preserves legacy direct-ID affinity without rebinding", async 
   } finally { fixture.cleanup(); }
 });
 
+test("active-session tools target a resumed legacy affinity continuation", async () => {
+  const fixture = createFixture();
+  try {
+    const { context, root } = fixture;
+    context.createWorkspace("Legacy continuation", { workspace: "999916", sessionId: "oc-legacy" });
+    context.handoff("999916", "01", "oc-legacy");
+    context.startSession("999916", "01", { sessionId: "internal-resumed", opencodeSessionId: "oc-legacy" });
+    const executeContext = { directory: root, worktree: root, sessionID: "oc-legacy", metadata: async () => {} };
+
+    const renamed = JSON.parse((await tools.work_context_rename_session.execute({ summary: "Resumed legacy session" }, executeContext)).output);
+    assert.equal(renamed.ok, true);
+    assert.equal(context.sessionById("internal-resumed").summary, "Resumed legacy session");
+    assert.equal(context.sessionById("oc-legacy").state, "handed_off");
+  } finally { fixture.cleanup(); }
+});
+
 test("stage add creates one or several planned stages without switching the current session", async () => {
   const fixture = createFixture();
   try {

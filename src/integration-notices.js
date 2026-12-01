@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { validateEventStream } from "./storage.js";
-import { reduceSessions } from "./sessions.js";
+import { nativeSessionId, reduceSessions } from "./sessions.js";
 
 const SCHEMA = 1;
 const MAX_FILE_BYTES = 64 * 1024;
@@ -128,8 +128,8 @@ function activeAssociations(sessionsFile) {
   } catch { return null; }
   try { validateEventStream(rows); } catch { return null; }
   return reduceSessions(rows)
-    .filter((session) => session.state === "active" && sessionPattern.test(session.opencode_session_id || ""))
-    .map((session) => ({ workspace: session.workspace, stage: session.stage, native: session.opencode_session_id }));
+    .filter((session) => session.state === "active" && sessionPattern.test(nativeSessionId(session) || ""))
+    .map((session) => ({ workspace: session.workspace, stage: session.stage, native: nativeSessionId(session) }));
 }
 
 function associationFor(paths, workspace, stage, nativeSessionId = null) {

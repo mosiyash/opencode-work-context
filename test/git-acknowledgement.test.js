@@ -106,6 +106,15 @@ test("checkpoints are isolated per concurrent active session and the structured 
     })).output);
     assert.equal(toolResult.ok, true);
     assert.equal(toolResult.data.commit, head);
+
+    context.handoff("990001", "02", "second");
+    context.startSession("990001", "02", { sessionId: "second-resumed", opencodeSessionId: "oc-second" });
+    const resumedHead = commit(root, "resumed session commit");
+    const resumedResult = JSON.parse((await tools.work_context_acknowledge_commit.execute({ sha: resumedHead }, {
+      directory: root, worktree: root, sessionID: "oc-second", metadata: async () => {},
+    })).output);
+    assert.equal(resumedResult.ok, true);
+    assert.equal(resumedResult.data.commit, resumedHead);
   } finally { cleanup(root); }
 });
 

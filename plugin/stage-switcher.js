@@ -1,4 +1,5 @@
 import { contextFor } from "../src/opencode-adapter.js";
+import { nativeSessionId } from "../src/sessions.js";
 import { isDependencySatisfied } from "../src/stage-status.js";
 import { readTuiState, updateTuiState } from "./tui-state.js";
 import { acknowledgeNavigation, attentionForSession, attentionIndicatorText, attentionReasonText } from "./attention.js";
@@ -46,8 +47,8 @@ export const rememberRecentStage = (api, workspace, stage) => {
 export const recentStageIds = (api, workspace) => [...(recentStageStore(api).get(workspace) || [])];
 
 export const selectStageSession = (sessions = [], attention) => sessions
-  .filter((session) => session.opencode_session_id)
-  .sort((left, right) => Number(Boolean(attention?.(right.opencode_session_id))) - Number(Boolean(attention?.(left.opencode_session_id)))
+  .filter((session) => nativeSessionId(session))
+  .sort((left, right) => Number(Boolean(attention?.(nativeSessionId(right)))) - Number(Boolean(attention?.(nativeSessionId(left))))
     || (SESSION_STATE_RANK[left.state] ?? 9) - (SESSION_STATE_RANK[right.state] ?? 9)
     || String(right.updated_at || right.started_at || "").localeCompare(String(left.updated_at || left.started_at || ""))
     || Number(right.ordinal || 0) - Number(left.ordinal || 0))[0] || null;
@@ -141,7 +142,7 @@ export const switchToStage = async (api, stage, options = {}) => {
   if (typeof api?.route?.navigate !== "function") return errorResult("SESSION_SWITCH_UNAVAILABLE", "This OpenCode host cannot switch sessions from a TUI plugin");
   const existing = stage.selectedSession || selectStageSession(stage.sessions);
   if (existing) {
-    const switched = navigateToSession(api, existing.opencode_session_id);
+    const switched = navigateToSession(api, nativeSessionId(existing));
     if (switched.ok) {
       rememberRecentStage(api, options.workspace, stage.id);
       rememberRecentStage(api, options.workspace, options.currentStage);
@@ -204,7 +205,7 @@ export const createStageSwitcherFlow = (api, { read = readStageSwitcherSnapshot,
     const needsAttention = decorated.filter((stage) => !stage.current && stage.attention);
     const ordinary = decorated.filter((stage) => !stage.current && !stage.attention);
     const optionFor = (stage, category) => {
-      const available = (stage.sessions || []).filter((session) => session.opencode_session_id).length;
+      const available = (stage.sessions || []).filter((session) => nativeSessionId(session)).length;
       const state = stage.blocked ? `blocked by ${stage.blockers.join(", ")}` : stage.status;
       return {
         title: `${stage.current ? ">" : " "} ${attentionIndicatorText(stage.attention)} ${stage.id}. ${stage.title}`.replace(/  +/g, " "),

@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { FileStorage, atomicWrite, withLock, defaultConfig, loadConfig } from "./storage.js";
 import { ERROR_CODES, fail } from "./errors.js";
-import { event, reduceSessions, activeSession, assertActive, openCodeSessionAffinity } from "./sessions.js";
+import { event, reduceSessions, activeSession, assertActive, nativeSessionId, openCodeSessionAffinity } from "./sessions.js";
 import { diagnoseSessionAssociations } from "./session-diagnostics.js";
 import { generateProjections, renderSessions } from "./projections.js";
 import { nextKnowledgeId, parseKnowledge, renderKnowledge, validateKnowledgeInput, validateKnowledgeRecords } from "./knowledge.js";
@@ -283,7 +283,7 @@ export class WorkContext {
   }
 
   sessionByOpenCodeId(opencodeSessionId, workspace = null, stage = null, state = "active") {
-    return reduceSessions(this.storage.readEvents()).filter((session) => session.opencode_session_id === opencodeSessionId
+    return reduceSessions(this.storage.readEvents()).filter((session) => nativeSessionId(session) === opencodeSessionId
       && (!workspace || session.workspace === workspace)
       && (!stage || session.stage === stage)
       && (!state || session.state === state)).at(-1) || null;

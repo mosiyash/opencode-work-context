@@ -1,4 +1,5 @@
 import { readWorkContextSnapshot } from "../src/work-context-snapshot.js";
+import { nativeSessionId } from "../src/sessions.js";
 import { acknowledgeNavigation, attentionForSession, attentionIndicatorText, attentionReasonText } from "./attention.js";
 
 const SESSION_STATE_RANK = { active: 0, handed_off: 1, abandoned: 2, closed: 3 };
@@ -10,8 +11,8 @@ const projectRoot = (api) => api?.state?.path?.worktree || api?.state?.path?.dir
 
 /** Select the best existing OpenCode session without changing work-context state. */
 export const selectWorkspaceSession = (sessions = [], attention) => sessions
-  .filter((session) => session.opencode_session_id)
-  .sort((left, right) => Number(Boolean(attention?.(right.opencode_session_id))) - Number(Boolean(attention?.(left.opencode_session_id)))
+  .filter((session) => nativeSessionId(session))
+  .sort((left, right) => Number(Boolean(attention?.(nativeSessionId(right)))) - Number(Boolean(attention?.(nativeSessionId(left))))
     || (SESSION_STATE_RANK[left.state] ?? 9) - (SESSION_STATE_RANK[right.state] ?? 9)
     || String(right.updated_at || right.started_at || "").localeCompare(String(left.updated_at || left.started_at || ""))
     || Number(right.ordinal || 0) - Number(left.ordinal || 0))[0] || null;
@@ -42,7 +43,7 @@ const navigateToSession = (api, sessionID) => {
 export const switchToWorkspace = (api, workspace) => {
   const session = workspace.selectedSession || selectWorkspaceSession(workspace.sessions);
   if (!session) return errorResult("WORKSPACE_SESSION_UNAVAILABLE", "This workspace has no OpenCode-backed session to open", { workspace: workspace.id });
-  return navigateToSession(api, session.opencode_session_id);
+  return navigateToSession(api, nativeSessionId(session));
 };
 
 export const createWorkspaceSwitcherFlow = (api, { read = readWorkContextSnapshot } = {}) => {

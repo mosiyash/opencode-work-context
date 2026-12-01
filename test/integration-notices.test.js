@@ -41,6 +41,17 @@ test("a notice is delivered at most once per native session", () => {
   } finally { remove(directory); }
 });
 
+test("notice delivery recognizes a legacy direct native session ID", () => {
+  const directory = root();
+  try {
+    writeSessions(directory, [event("session.started", "000001", "01", 1, "oc-legacy", "test", { summary: "Legacy" })]);
+    assert.equal(enqueueIntegrationNotice(directory, { workspace: "000001", stage: "01", candidate: "CC-000001", commitHash: "9".repeat(40), currentItemId }), true);
+    const notices = consumeIntegrationNotices(directory, "oc-legacy");
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].candidate, "CC-000001");
+  } finally { remove(directory); }
+});
+
 test("an immutable system array does not consume a pending notice", async () => {
   const directory = root();
   try {

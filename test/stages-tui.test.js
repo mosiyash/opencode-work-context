@@ -1701,15 +1701,16 @@ test("Work Context command center exposes the stage switcher shortcut", () => {
   assert.equal(opened, 1);
 });
 
-test("session switcher ranks the current session, deduplicates native IDs, and keeps missing IDs unavailable", () => {
+test("session switcher ranks the current session, deduplicates native IDs, and supports legacy direct IDs", () => {
   const entries = [
     { workspace: { id: "000002", title: "Second" }, session: { opencode_session_id: "oc-duplicate", state: "handed_off", ordinal: 2 } },
     { workspace: { id: "000001", title: "First" }, session: { opencode_session_id: "oc-duplicate", state: "active", ordinal: 1 } },
     { workspace: { id: "000001", title: "First" }, session: { opencode_session_id: "oc-current", state: "closed", ordinal: 1 } },
-    { workspace: { id: "000001", title: "First" }, session: { session_id: "internal-only", state: "active", ordinal: 3 } },
+    { workspace: { id: "000001", title: "First" }, session: { session_id: "oc-legacy", state: "active", ordinal: 3 } },
+    { workspace: { id: "000001", title: "First" }, session: { state: "active", ordinal: 4 } },
   ];
   const sorted = sortSessionSwitcherEntries(entries, "oc-current");
-  assert.deepEqual(sorted.map(({ session }) => session.opencode_session_id), ["oc-current", "oc-duplicate"]);
+  assert.deepEqual(sorted.map(({ session }) => session.opencode_session_id || session.session_id), ["oc-current", "oc-legacy", "oc-duplicate"]);
   assert.equal(selectSession(entries, "oc-current").opencode_session_id, "oc-current");
 });
 
@@ -1727,8 +1728,9 @@ test("session switcher navigates read-only and reports host failures", () => {
   const navigated = [];
   const api = { route: { navigate: (...args) => navigated.push(args) }, ui: { dialog: { clear: () => {} } } };
   assert.deepEqual(switchToSession(api, { session_id: "internal", opencode_session_id: "oc-session" }), { ok: true, data: { opencode_session_id: "oc-session", created: false, navigated: true } });
-  assert.deepEqual(navigated, [["session", { sessionID: "oc-session" }]]);
-  assert.equal(switchToSession(api, { session_id: "internal" }).error.code, "SESSION_OPENCODE_ID_MISSING");
+  assert.deepEqual(switchToSession(api, { session_id: "oc-legacy" }), { ok: true, data: { opencode_session_id: "oc-legacy", created: false, navigated: true } });
+  assert.deepEqual(navigated, [["session", { sessionID: "oc-session" }], ["session", { sessionID: "oc-legacy" }]]);
+  assert.equal(switchToSession(api, {}).error.code, "SESSION_OPENCODE_ID_MISSING");
   assert.equal(switchToSession({}, { opencode_session_id: "oc-session" }).error.code, "SESSION_SWITCH_UNAVAILABLE");
 });
 
@@ -1768,7 +1770,7 @@ test("session switcher renders a color-independent attention marker and controll
   assert.match(current.props.options[0].description, /needs attention: question/);
 });
 
-test("session switcher exposes current and historical sessions as searchable options", async () => {
+test("session switcher exposes current and legacy historical sessions as searchable options", async () => {
   let current;
   const toasts = [];
   const api = {
@@ -1786,7 +1788,8 @@ test("session switcher exposes current and historical sessions as searchable opt
   await flow.open();
   assert.equal(current.props.title, "Switch session");
   assert.equal(current.props.options[0].category, "Current");
-  assert.equal(current.props.options[1].disabled, true);
+  assert.equal(current.props.options[1].category, "Closed");
+  assert.equal(current.props.options[1].footer, "internal-closed");
   current.props.onSelect(current.props.options[0]);
   assert.deepEqual(toasts.at(-1), { message: "Session opened", variant: "success" });
 });
@@ -1903,6 +1906,17 @@ test("stage switcher opens the active existing OpenCode session without starting
   assert.equal(result.data.created, false);
   assert.equal(starts, 0);
   assert.deepEqual(navigated, [["session", { sessionID: "oc-active" }]]);
+});
+
+test("stage and workspace switchers navigate legacy direct native session IDs", async () => {
+  const navigated = [];
+  const api = { route: { navigate: (...args) => navigated.push(args) }, ui: { dialog: { clear: () => {} } } };
+  const legacy = { session_id: "oc-legacy", state: "active" };
+  assert.equal(selectStageSession([legacy]), legacy);
+  assert.equal((await switchToStage(api, { id: "01", status: "in_progress", sessions: [legacy] }, { workspace: "000008" })).ok, true);
+  assert.equal(selectWorkspaceSession([legacy]), legacy);
+  assert.equal(switchToWorkspace(api, { id: "000008", sessions: [legacy] }).ok, true);
+  assert.deepEqual(navigated, [["session", { sessionID: "oc-legacy" }], ["session", { sessionID: "oc-legacy" }]]);
 });
 
 test("stage switcher exposes successful navigation history in a Recent section", async () => {

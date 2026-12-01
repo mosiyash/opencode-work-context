@@ -77,10 +77,13 @@ const stageFromSession = (ctx, workspace, stage) => {
   if (!session) fail(ERROR_CODES.STAGE_CONTEXT_REQUIRED, "Stage is required when the current session is not associated with a stage");
   return session.stage;
 };
-const sessionFor = (ctx, oc, workspace, stage) => ctx.sessionById(oc.sessionID)?.workspace === workspace
-  && ctx.sessionById(oc.sessionID)?.stage === stage
-  ? oc.sessionID
-  : ctx.sessionByOpenCodeId(oc.sessionID, workspace, stage)?.session_id || oc.sessionID;
+const activeSessionFromContext = (ctx, workspace, stage) => {
+  const associated = ctx.sessionByOpenCodeId(ctx.options.sessionId, workspace, stage);
+  if (associated) return associated;
+  const direct = ctx.sessionById(ctx.options.sessionId);
+  return direct?.workspace === workspace && direct.stage === stage && direct.state === "active" ? direct : null;
+};
+const sessionFor = (ctx, oc, workspace, stage) => activeSessionFromContext(ctx, workspace, stage)?.session_id || oc.sessionID;
 const addStageFromTool = (ctx, args) => {
   const workspace = workspaceFromSession(ctx, args.workspace);
   return ctx.addStage(workspace, args.title, { goal: args.goal, prompt: args.prompt, dependsOn: args.dependsOn, executionProfile: args.executionProfile, executionDepth: args.executionDepth, classification: args.classification, reviewProfile: args.reviewProfile });
@@ -121,7 +124,8 @@ export const work_context_create_workspace = tool({ description: "Create a works
 }) });
 export const work_context_start_session = tool({ description: "Start a new active session for the stage permanently associated with this OpenCode session and return its human-oriented presentation, prompt, active workspace knowledge, and startup policy when applicable. A different stage requires a separate OpenCode session.", args: { ...common, summary: tool.schema.string().optional() }, execute: run((ctx, a, oc) => ctx.startSession(a.workspace, a.stage, { sessionId: randomUUID(), opencodeSessionId: oc.sessionID, summary: a.summary, takeover: true })) });
 export const work_context_acknowledge_commit = tool({ description: "Acknowledge a user-created current-HEAD commit for the active session using a short or full commit hash. This is a deterministic light control-plane operation and does not infer ownership.", args: { sha: tool.schema.string() }, execute: run((ctx, a) => {
-  const session = sessionFromContext(ctx);
+  const affinity = sessionFromContext(ctx);
+  const session = affinity && activeSessionFromContext(ctx, affinity.workspace, affinity.stage);
   if (!session) fail(ERROR_CODES.STAGE_CONTEXT_REQUIRED, "An active work-context stage is required to acknowledge a commit");
   return ctx.acknowledgeCommit(session.workspace, session.stage, session.session_id, a.sha);
 }) });
