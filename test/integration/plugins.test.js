@@ -507,7 +507,7 @@ test("stage add creates one or several planned stages without switching the curr
   }
 });
 
-test("stage add enters the new stage when an explicit workspace is used from an unassociated session", async () => {
+test("stage add from an unassociated session stays planned until explicit resume", async () => {
   const fixture = createFixture();
   try {
     const { context } = fixture;
@@ -522,19 +522,23 @@ test("stage add enters the new stage when an explicit workspace is used from an 
     const result = JSON.parse((await tools.work_context_add_stage.execute({ workspace: "999906", title: "Entered explicit stage", prompt: "Implement and verify." }, executeContext)).output);
 
     assert.equal(result.ok, true);
-    assert.equal(result.data.stage, "02");
-    assert.equal(result.data.status, "in_progress");
-    assert.equal(result.data.session_started, true);
-    assert.equal(result.data.resume_required, false);
-    assert.equal(result.data.resume.next_action, "start_work");
-    assert.equal(context.sessionByOpenCodeId("oc-unassociated", "999906", "02").state, "active");
+    assert.deepEqual(result.data, { workspace: "999906", stage: "02", status: "planned", session_started: false, resume_required: true });
+    assert.equal(context.sessionByOpenCodeId("oc-unassociated", "999906", "02"), null);
     const host = createSessionHost(fixture.root, "oc-unassociated");
     const hooks = await serverPlugin(host);
     await hooks["tool.execute.after"]({ tool: "work_context_add_stage", sessionID: "oc-unassociated" });
+    assert.equal(host.title, "");
+    const plannedSnapshot = readStagesSnapshot({ projectRoot: fixture.root, sessionId: "oc-unassociated" });
+    assert.equal(plannedSnapshot.data.workspace.id, "999906");
+    assert.equal(plannedSnapshot.data.currentStage, null);
+
+    const resumed = JSON.parse((await tools.work_context_start_session.execute({ workspace: "999906", stage: "02" }, executeContext)).output);
+    assert.equal(resumed.ok, true);
+    assert.equal(resumed.data.resume.next_action, "start_work");
+    assert.equal(context.sessionByOpenCodeId("oc-unassociated", "999906", "02").state, "active");
+    await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-unassociated" });
     assert.equal(host.title, "Entered explicit stage\n999906 02/01");
-    const snapshot = readStagesSnapshot({ projectRoot: fixture.root, sessionId: "oc-unassociated" });
-    assert.equal(snapshot.data.workspace.id, "999906");
-    assert.equal(snapshot.data.currentStage, "02");
+    assert.equal(readStagesSnapshot({ projectRoot: fixture.root, sessionId: "oc-unassociated" }).data.currentStage, "02");
   } finally {
     fixture.cleanup();
   }

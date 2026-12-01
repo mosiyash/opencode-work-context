@@ -81,21 +81,9 @@ const sessionFor = (ctx, oc, workspace, stage) => ctx.sessionById(oc.sessionID)?
   && ctx.sessionById(oc.sessionID)?.stage === stage
   ? oc.sessionID
   : ctx.sessionByOpenCodeId(oc.sessionID, workspace, stage)?.session_id || oc.sessionID;
-const addStageFromTool = (ctx, args, oc) => {
-  const currentSession = sessionFromContext(ctx);
+const addStageFromTool = (ctx, args) => {
   const workspace = workspaceFromSession(ctx, args.workspace);
-  const created = ctx.addStage(workspace, args.title, { goal: args.goal, prompt: args.prompt, dependsOn: args.dependsOn, executionProfile: args.executionProfile, executionDepth: args.executionDepth, classification: args.classification, reviewProfile: args.reviewProfile });
-  if (currentSession) return created;
-
-  const started = ctx.startSession(workspace, created.data.stage, {
-    sessionId: randomUUID(),
-    opencodeSessionId: oc.sessionID,
-    summary: `started ${args.title.trim()}`,
-  });
-  return {
-    ...started,
-    data: { ...started.data, status: "in_progress", session_started: true, resume_required: false },
-  };
+  return ctx.addStage(workspace, args.title, { goal: args.goal, prompt: args.prompt, dependsOn: args.dependsOn, executionProfile: args.executionProfile, executionDepth: args.executionDepth, classification: args.classification, reviewProfile: args.reviewProfile });
 };
 export const work_context_list_workspaces = tool({ description: "List work-context workspaces.", args: {}, execute: run((ctx) => ctx.listWorkspaces()) });
 export const work_context_workspace_list = tool({ description: "List a workspace with stage descriptions and sessions.", args: { workspace: tool.schema.string() }, execute: run((ctx, a) => ctx.listStages(a.workspace)) });
