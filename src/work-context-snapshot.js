@@ -40,6 +40,7 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
   const mode = record.mode || "standard";
   const commitMode = record.commit_mode || "manual";
   const candidateProjection = mode === "startup" ? context.candidates().activeProjection(record.workspace) : null;
+  const coverageProjection = mode === "startup" ? context.candidates().committedCoverageProjection(record.workspace) : null;
   const deliveryProjection = context.deliveries().projection(record.workspace);
   const delivery = deliveryProjection.committed.count || deliveryProjection.environments.length || deliveryProjection.unavailable
     ? { committed: deliveryProjection.committed.count, plan_needed: deliveryProjection.plan_needed, environments: deliveryProjection.environments, ...(deliveryProjection.unavailable ? { unavailable: true } : {}) }
@@ -67,6 +68,7 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
         ...(stage.commit_mode ? { commit_mode: stage.commit_mode } : {}),
         ...stageCapabilityProfiles(context.storage, stage, capabilityMappings),
         ...(candidateProjection?.by_stage[stage.stage] ? { candidates: candidateProjection.by_stage[stage.stage] } : {}),
+        ...(coverageProjection?.by_stage[stage.stage] ? { committed_coverage: coverageProjection.by_stage[stage.stage] } : {}),
         current: stage.stage === currentStage,
       })),
     currentStage,

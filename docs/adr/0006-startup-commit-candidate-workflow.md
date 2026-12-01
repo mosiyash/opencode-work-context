@@ -52,6 +52,13 @@ and publication. Relations are never inferred from Git history, session history,
 touched files, or diffs. Candidate metadata written before these fields existed
 remains readable without migration.
 
+ADR-0012 adds a narrow, explicit exception for startup `per_item` work: a ready
+integration candidate may snapshot the stable Current item and execution revision
+of 2-20 user-selected stages after exact confirmation. These coverage entries are
+separate from candidate relations, are revalidated before publication, and become
+durable committed evidence without advancing any execution ledger. Ordinary
+integration and shared-foundation candidates retain the semantics above.
+
 Read-only snapshots expose draft and ready candidate counts plus bounded metadata
 for active candidates explicitly related to each stage. The stages sidebar
 renders workspace counts when nonzero and per-stage pending metadata only in its

@@ -245,10 +245,12 @@ per-item commits.
 In startup mode, the agent first inspects pending candidates related to the
 current stage and assesses direct publication. Only a ready `exact` candidate
 explicitly related to the current stage may substitute when direct publication
-is unsafe but the patch is separable. `shared_foundation` and `integration`
-candidates do not satisfy Current completion. A real patch or merge conflict,
-failed verification, or incoherent boundary remains a blocker and Current must
-not be completed. This policy never authorizes unrelated changes.
+is unsafe but the patch is separable. Ordinary `shared_foundation` and
+`integration` candidates do not satisfy Current completion. The narrow
+multi-stage integration-coverage exception is described below. A real patch or
+merge conflict, failed verification, or incoherent boundary remains a blocker
+and Current must not be completed. This policy never authorizes unrelated
+changes.
 
 `complete-current` remains an atomic ledger-only operation: it never runs Git
 or creates a commit itself.
@@ -723,6 +725,46 @@ If multiple stages have edited the same lines, Work Context cannot retrospective
 separate those edits by provenance. Use an integration candidate only when the
 combined patch is coherent and verified; otherwise stop and establish a safe
 candidate boundary before publication.
+
+### Confirmed Integration Coverage
+
+Confirmed coverage is the only exception that lets one integration candidate
+stand in for the Current work of multiple `per_item` stages. It is available
+only in a startup workspace and requires one ready `integration` candidate,
+2-20 explicit unique selected stages, and a Current execution item in every
+selected stage:
+
+```text
+/wc candidate confirm-coverage 000123 CC-000001 stages 02 04 INTEGRATION_COVERAGE_CONFIRMED
+```
+
+The confirmation snapshots each selected stage's stable Current item ID and
+execution revision. Every selected stage must have effective `per_item` mode and
+be actionable. Candidate `relatedStages` remains traceability only: it does not
+select stages, prove coverage, or authorize completion. At publication, Work
+Context revalidates the snapshots before any Git mutation. If a Current item,
+execution revision, effective mode, or stage status changed, it returns
+`CANDIDATE_COVERAGE_STALE`, leaves the candidate ready, and creates no commit.
+
+On success, the committed candidate durably records the selected coverage and
+commit SHA, but does not advance a checklist or stage lifecycle. Each selected
+stage must verify the remaining integration result and separately run
+`complete-current`. Coverage remains visible in resume and sidebar state only
+while that exact Current item remains current; it clears for a stage as soon as
+that stage advances Current.
+
+An already-active, unambiguous native session receives one bounded system notice
+before its next model request after covered publication. Inactive and newly
+resumed sessions use the durable resume/sidebar coverage state instead. This
+notice never changes prompts, turns, or attention indicators. Standard-mode
+workspaces, manual commit mode, ordinary unconfirmed integration or
+shared-foundation candidates, and repository-local `commit all` retain their
+existing behavior.
+
+Before discarding an exact draft for an integration candidate, prove the
+replacement covers the exact draft's intended work through capture, preview,
+readiness, and explicit coverage confirmation when it will substitute for
+multiple Current items. Related-stage metadata alone is not proof.
 
 ### Repository-local commit all
 

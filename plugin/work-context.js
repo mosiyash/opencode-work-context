@@ -1,12 +1,34 @@
+import fs from "node:fs";
 import { createToolDefinitions } from "../src/tool-definitions.js";
 import { contextFor, runtimeSelfReport, titleFor } from "../src/opencode-adapter.js";
 import { readTuiState } from "./tui-state.js";
+import { appendIntegrationNotices, canAppendIntegrationNotices, consumeIntegrationNotices } from "../src/integration-notices.js";
+import { withLock } from "../src/storage.js";
 
 export default async ({ client, directory, worktree }) => ({
   tool: createToolDefinitions({ runtimeEvidence: runtimeSelfReport(worktree === "/" ? directory : (worktree || directory)) }),
   "tool.execute.after": async ({ tool, sessionID }) => {
     if (!tool?.startsWith("work_context_") || tool === "work_context_doctor_delivery" || !sessionID) return;
     await updateSessionTitle(client, worktree || directory, directory, sessionID);
+  },
+  "experimental.chat.system.transform": async ({ sessionID, model }, output) => {
+    try {
+      if (!sessionID || !model || !output || !canAppendIntegrationNotices(output.system)) return;
+      const projectRoot = worktree === "/" ? directory : (worktree || directory);
+      const context = contextFor(projectRoot, sessionID);
+      if (!fs.existsSync(context.storage.root)) return;
+      const notices = withLock(context.storage.lockPath("write"), () => {
+        const finding = context.diagnoseSessionAssociations(sessionID).data.findings[0];
+        if (finding) return [];
+        const session = context.sessionByOpenCodeId(sessionID);
+        if (!session) return [];
+        const coverage = context.candidates().committedCoverageProjection(session.workspace).by_stage[session.stage]?.items || [];
+        return consumeIntegrationNotices(projectRoot, sessionID, { personalRoot: context.storage.personalRoot, coverage });
+      }, { owner: "work-context integration notice", session: sessionID });
+      appendIntegrationNotices(output.system, notices);
+    } catch {
+      // Local notice delivery is best effort and must not interrupt a model request.
+    }
   },
   event: async ({ event }) => {
     if (event.type !== "session.updated") return;

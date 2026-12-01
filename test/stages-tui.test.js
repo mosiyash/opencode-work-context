@@ -692,7 +692,7 @@ test("sidebar details list tasks, dependencies, and related pending candidates",
     workspace: { id: "000001", title: "Demo", status: "in_progress" },
     stages: [
       { id: "01", title: "Planning", status: "completed", depends_on: [] },
-      { id: "02", title: "Build", status: "planned", depends_on: ["01"], tracker_links: [{ provider: "gitlab", iid: 41 }], candidates: { draft: 1, ready: 0, items: [
+      { id: "02", title: "Build", status: "planned", depends_on: ["01"], tracker_links: [{ provider: "gitlab", iid: 41 }], committed_coverage: { count: 1, truncated: false, items: [{ candidate: "CC-000002", commit_hash: "abcdef0123456789abcdef0123456789abcdef01", covered_stages: ["02", "03"] }] }, candidates: { draft: 1, ready: 0, items: [
         { candidate: "CC-000001", title: "Integrated build", status: "draft", strategy: "integration", related_stages: ["02", "03"] },
       ] } },
       { id: "03", title: "Release", status: "planned", depends_on: ["01", "02"] },
@@ -702,6 +702,7 @@ test("sidebar details list tasks, dependencies, and related pending candidates",
   assert.match(output, /01\. Planning/);
   assert.doesNotMatch(output, /01\. Planning\nDeps:/);
   assert.match(output, /02\. Build\s+Tasks: GL#41 · Deps: 01\nPending: draft · integration · also 03/);
+  assert.match(output, /Published Current: CC-000002 · abcdef01 · also 03/);
   assert.match(output, /03\. Release\s+Deps: 01, 02/);
   const compact = renderedText(renderStagesElement({ ok: true, data: {
     workspace: { id: "000001", title: "Demo", status: "in_progress" },
@@ -1388,7 +1389,7 @@ test("TUI loader is outside the server plugin autoscan path", () => {
 test("server plugin remains usable without TUI APIs", async () => {
   const server = (await import("../plugin/work-context.js")).default;
   const hooks = await server({ client: { session: { get: async () => ({ data: {} }) } }, directory: "/tmp/project", worktree: "/tmp/project" });
-  assert.deepEqual(Object.keys(hooks).sort(), ["event", "tool", "tool.execute.after"]);
+  assert.deepEqual(Object.keys(hooks).sort(), ["event", "experimental.chat.system.transform", "tool", "tool.execute.after"]);
 });
 
 test("debounce keeps refreshes for different sessions independent", async () => {

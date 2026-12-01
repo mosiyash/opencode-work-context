@@ -15,9 +15,27 @@ import { doctorDelivery as runDeliveryDoctor } from "./delivery-doctor.js";
 import { applyExecutionItemPatch, applyExecutionTextPatchItems, assertExecutionSize, EXECUTION_SECTIONS, executionInputUsesItems, executionItems, executionItemsFromState, executionPatchUsesItems, executionReadModel, executionSchemaFor, normalizeExecutionItemState, normalizeExecutionState } from "./stage-execution.js";
 import { CAPABILITY_CLASSIFICATIONS, CAPABILITY_DEPTHS, CAPABILITY_PROFILES, capabilityProfileMode, capabilityRecommendations, configureCapabilityMappings, readCapabilityMappings, resetCapabilityMappings, validateCapabilityMappings } from "./capability-profiles.js";
 import { acknowledgeGitCommit, initializeGitCheckpoint } from "./git-acknowledgement.js";
-import { rollbackCommitRef } from "./git-candidates.js";
+import { isCommitAncestor, repositoryState, rollbackCommitRef } from "./git-candidates.js";
+import { enqueueIntegrationNotice } from "./integration-notices.js";
 
 const actor = (options) => options.actor || "OpenCode";
+const enqueueCoverageNotices = (storage, publication) => {
+  const coverage = publication?.candidate_record?.coverage;
+  if (!coverage) return { queued: 0, skipped: 0 };
+  let queued = 0;
+  for (const entry of coverage.entries) {
+    if (enqueueIntegrationNotice(storage.projectRoot, {
+      workspace: publication.candidate_record.workspace,
+      stage: entry.stage,
+      candidate: publication.candidate_record.candidate,
+      commitHash: publication.commit,
+      currentItemId: entry.current_item_id,
+      selectedStages: coverage.entries.map((item) => item.stage),
+      personalRoot: storage.personalRoot,
+    })) queued += 1;
+  }
+  return { queued, skipped: coverage.entries.length - queued };
+};
 const workspaceMode = (data) => data.mode || "standard";
 const COMMIT_MODES = ["manual", "per_item"];
 const workspaceCommitMode = (data) => data.commit_mode || "manual";
@@ -59,13 +77,17 @@ const startupWorkflowPolicy = (commitMode = { mode: "manual" }) => ({
   mode: "startup",
   guidance: commitMode.mode === "per_item" ? [
     "A shared dirty worktree and concurrent stages are expected; stages do not own files or commits.",
+    "When changes appear mixed or overlapping, report only a bounded, explicitly uncertain list of likely affected stages supported by deterministic local evidence; never infer file or hunk ownership.",
     "Before each direct commit or candidate fallback, read the effective commit mode again. Proceed only while per_item remains effective; this is an agent policy preflight, not atomic Git enforcement.",
     "Inspect pending candidates related to this stage, then assess direct publication of the explicit Current-item patch first.",
-    "Only a ready exact candidate explicitly related to this stage may substitute when direct publication is unsafe but the patch is separable. Shared foundation and integration candidates do not satisfy Current completion.",
+    "Only a ready exact candidate explicitly related to this stage may ordinarily substitute when direct publication is unsafe but the patch is separable. Shared foundation and unconfirmed integration candidates do not satisfy Current completion.",
+    "A committed integration candidate satisfies publication only when explicit coverage still names this exact Current item. Do not republish or reconstruct provenance; perform remaining verification and complete Current separately.",
+    "Never convert an exact candidate into a multi-stage boundary automatically. Explicit user direction and the dedicated coverage confirmation are required.",
     "After a direct commit, reconcile any stale related candidate intent before completing Current.",
     "A true patch or merge conflict, failed required verification, or incoherent boundary is a blocker; record it and do not complete Current.",
   ] : [
     "A shared dirty worktree and concurrent stages are expected; stages do not own files or commits.",
+    "When changes appear mixed or overlapping, report only a bounded, explicitly uncertain list of likely affected stages supported by deterministic local evidence; never infer file or hunk ownership.",
     "Capture ready work promptly as an explicit commit candidate while unrelated work remains in progress.",
     "Once a coherent commit intent exists, create or refresh its draft candidate before switching stages or handing off so pending publication remains visible in related stage context.",
     "On resume, inspect related pending candidates before creating a duplicate or starting another commit boundary.",
@@ -94,7 +116,7 @@ const executionInstruction = (record) => {
 };
 const commitModeInstruction = (commitMode) => {
   if (commitMode.mode !== "per_item") return "";
-  return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. This is an agent policy preflight, not atomic Git enforcement. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it before complete-current. Candidate publication remains separate. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
+  return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. This is an agent policy preflight, not atomic Git enforcement. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it before complete-current. Candidate publication remains separate. A committed integration candidate is a narrow substitute only when explicit durable coverage still names this exact Current item; do not publish it again, and complete Current only after remaining verification. Ordinary integration relations are traceability-only. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
 };
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
 const assertOpenCodeSessionAvailable = (events, opencodeSessionId, workspace, stage) => {
@@ -408,6 +430,13 @@ export class WorkContext {
     return this.transact("candidate-ready", () => this.result(this.candidates().setStatus(workspace, candidate, "ready"), ["local:candidates"]));
   }
 
+  confirmCandidateCoverage(workspace, candidate, selectedStages, confirmation) {
+    return this.transact("candidate-confirm-coverage", () => this.result(
+      this.candidates().confirmCoverage(workspace, candidate, selectedStages, confirmation),
+      ["local:candidates"],
+    ));
+  }
+
   discardCandidate(workspace, candidate) {
     return this.transact("candidate-discard", () => this.result(this.candidates().setStatus(workspace, candidate, "discarded"), ["local:candidates"]));
   }
@@ -415,9 +444,36 @@ export class WorkContext {
   commitCandidate(workspace, candidate, message = undefined, options = {}) {
     this.storage.assertSafeRoots();
     // Operations needing both locks always acquire candidate-git before write.
-    return withLock(this.storage.lockPath("candidate-git"), () => this.transact("candidate-commit", () =>
-      this.result(this.candidates().commit(workspace, candidate, message, options), ["local:candidates"])
-    ), { session: this.options.sessionId, owner: actor(this.options) });
+    return withLock(this.storage.lockPath("candidate-git"), () => {
+      let publication;
+      try {
+        const result = this.transact("candidate-commit", () => this.result(this.candidates().commit(workspace, candidate, message, {
+          ...options,
+          afterUpdateRef: (published) => {
+            publication = published;
+            options.afterUpdateRef?.(published);
+          },
+        }), ["local:candidates"]));
+        const noticeDelivery = enqueueCoverageNotices(this.storage, publication);
+        return publication?.candidate_record?.coverage ? { ...result, data: { ...result.data, notice_delivery: noticeDelivery } } : result;
+      } catch (error) {
+        if (publication) {
+          try { rollbackCommitRef(this.storage.projectRoot, publication); }
+          catch (rollbackError) {
+            const head = repositoryState(this.storage.projectRoot).head;
+            if (isCommitAncestor(this.storage.projectRoot, publication.commit, head)) {
+              this.transact("candidate-commit-recovery", () => {
+                this.candidates().write(publication.candidate_record, publication.patch);
+                return this.result(publication.candidate_record, ["local:candidates"]);
+              });
+              enqueueCoverageNotices(this.storage, publication);
+            }
+            throw rollbackError;
+          }
+        }
+        throw error;
+      }
+    }, { session: this.options.sessionId, owner: actor(this.options) });
   }
 
   inspectCommitAll(workspace, options = {}) { return { ok: true, data: this.candidates().inspectAll(workspace, options) }; }
@@ -435,7 +491,13 @@ export class WorkContext {
         if (publication) {
           try { rollbackCommitRef(this.storage.projectRoot, publication); }
           catch (rollbackError) {
-            this.candidates().write(publication.candidate_record, publication.patch);
+            const head = repositoryState(this.storage.projectRoot).head;
+            if (isCommitAncestor(this.storage.projectRoot, publication.commit, head)) {
+              this.transact("commit-all-recovery", () => {
+                this.candidates().write(publication.candidate_record, publication.patch);
+                return this.result(publication.candidate_record, ["local:candidates"]);
+              });
+            }
             throw rollbackError;
           }
         }
@@ -508,6 +570,7 @@ export class WorkContext {
         const commitMode = effectiveCommitMode(workspaceRecord, stageRecord.data);
         const workflowPolicy = workspaceMode(workspaceRecord) === "startup" && options.opencodeSessionId ? startupWorkflowPolicy(commitMode) : null;
        const pendingCandidates = workflowPolicy ? this.candidates().activeProjection(workspace).by_stage[stage] || null : null;
+       const committedCoverage = workflowPolicy ? this.candidates().committedCoverageProjection(workspace).by_stage[stage] || null : null;
        const deliveryContext = stage === "01" ? this.deliveries().projection(workspace) : null;
        const hasDeliveryContext = deliveryContext && (deliveryContext.committed.count || deliveryContext.environments.length || deliveryContext.unavailable);
       const workspaceKnowledge = activeKnowledge(this.listKnowledge(workspace).data);
@@ -547,7 +610,8 @@ export class WorkContext {
               commit_mode: commitMode,
               ...(execution ? { execution_state: executionReadModel(execution) } : {}),
              ...(recommendations ? { capability_profiles: recommendations } : {}),
-            ...(pendingCandidates ? { pending_candidates: pendingCandidates } : {}),
+             ...(pendingCandidates ? { pending_candidates: pendingCandidates } : {}),
+             ...(committedCoverage ? { committed_integration_coverage: committedCoverage } : {}),
             ...(hasDeliveryContext ? { delivery_context: deliveryContext } : {}),
              ...(workflowPolicy ? { workflow_policy: workflowPolicy } : {}),
              lifecycle: { automatic_finish_allowed: automaticFinish },
@@ -1143,8 +1207,8 @@ export class WorkContext {
   help(command = "") {
     return this.result({
       command,
-      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|workspace commit-mode|stage commit-mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
-       note: "Workspace commit mode is manual or per_item; stages may override or clear to inherit it. Read the effective mode immediately before each direct commit or candidate fallback because this agent-policy preflight is not atomic Git enforcement. Per-item mode authorizes commits only for explicit coherent Current-item boundaries and does not make complete-current perform Git work. Execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
+      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|workspace commit-mode|stage commit-mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate confirm-coverage|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
+       note: "Workspace commit mode is manual or per_item; stages may override or clear to inherit it. Read the effective mode immediately before each direct commit or candidate fallback because this agent-policy preflight is not atomic Git enforcement. Per-item mode authorizes commits only for explicit coherent Current-item boundaries and does not make complete-current perform Git work. A committed integration candidate is a narrow substitute only after explicit revision-safe multi-stage coverage confirmation; relations alone remain traceability. Execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
     }, []);
   }
 

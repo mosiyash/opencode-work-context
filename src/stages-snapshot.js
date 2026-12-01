@@ -39,6 +39,7 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
     const mode = workspace.mode || "standard";
     const commitMode = workspace.commit_mode || "manual";
     const candidateProjection = mode === "startup" ? context.candidates().activeProjection(session.workspace) : null;
+    const coverageProjection = mode === "startup" ? context.candidates().committedCoverageProjection(session.workspace) : null;
     const deliveryProjection = context.deliveries().projection(session.workspace);
     const delivery = deliveryProjection.committed.count || deliveryProjection.environments.length || deliveryProjection.unavailable
       ? { committed: deliveryProjection.committed.count, plan_needed: deliveryProjection.plan_needed, environments: deliveryProjection.environments, ...(deliveryProjection.unavailable ? { unavailable: true } : {}) }
@@ -59,6 +60,7 @@ export function readStagesSnapshot({ projectRoot, sessionId }) {
          ...(stage.commit_mode ? { commit_mode: stage.commit_mode } : {}),
         ...stageCapabilityProfiles(context.storage, stage, capabilityMappings),
         ...(candidateProjection?.by_stage[stage.stage] ? { candidates: candidateProjection.by_stage[stage.stage] } : {}),
+        ...(coverageProjection?.by_stage[stage.stage] ? { committed_coverage: coverageProjection.by_stage[stage.stage] } : {}),
         current: stage.stage === session.stage,
       }));
     const currentStage = stages.some((stage) => stage.current) ? session.stage : null;

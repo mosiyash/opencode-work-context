@@ -32,10 +32,11 @@ acknowledgement contract remains independent from this policy.
 In startup mode, the agent assesses direct publication after inspecting related
 pending candidates. Only a ready exact candidate explicitly related to the
 current stage is acceptable when direct publication is unsafe but the patch is
-separable. Shared-foundation and integration candidates do not satisfy Current
-completion. The agent reconciles stale related candidate intent after a direct
-commit. A true patch or merge conflict, failed verification, or incoherent
-boundary is a blocker and prevents completing Current.
+separable. Shared-foundation and ordinary integration candidates do not satisfy
+Current completion. Confirmed integration coverage is a separately constrained
+multi-stage exception. The agent reconciles stale related candidate intent after
+a direct commit. A true patch or merge conflict, failed verification, or
+incoherent boundary is a blocker and prevents completing Current.
 
 ## Consequences
 

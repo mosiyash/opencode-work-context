@@ -10,11 +10,25 @@ const candidatePattern = /^CC-(\d{6})$/;
 const statuses = new Set(["draft", "ready", "discarded", "committed"]);
 const strategies = new Set(["exact", "shared_foundation", "integration"]);
 const projectionCandidateLimit = 10;
+const projectionCoverageLimit = 10;
 const projectionTitleLimit = 120;
 const deliveryCandidateLimit = 20;
+const coverageStageLimit = 20;
+const executionItemPattern = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|legacy-[0-9a-f]{24})$/;
 const timestamp = (value) => typeof value === "string" && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
 const metadataKeys = ["schema", "candidate", "workspace", "title", "message", "base_head", "status", "created_at", "updated_at", "selected_paths", "patch_file"];
-const optionalMetadataKeys = ["strategy", "related_stages"];
+const optionalMetadataKeys = ["strategy", "related_stages", "coverage"];
+
+const validCoverage = (coverage) => coverage && typeof coverage === "object" && !Array.isArray(coverage)
+  && Object.keys(coverage).every((key) => ["schema", "confirmed_at", "entries"].includes(key))
+  && coverage.schema === 1 && timestamp(coverage.confirmed_at)
+  && Array.isArray(coverage.entries) && coverage.entries.length >= 2 && coverage.entries.length <= coverageStageLimit
+  && coverage.entries.every((entry) => entry && typeof entry === "object" && !Array.isArray(entry)
+    && Object.keys(entry).every((key) => ["stage", "current_item_id", "execution_revision"].includes(key))
+    && /^\d{2}$/.test(entry.stage) && entry.stage !== "00" && executionItemPattern.test(entry.current_item_id)
+    && Number.isInteger(entry.execution_revision) && entry.execution_revision >= 0)
+  && new Set(coverage.entries.map((entry) => entry.stage)).size === coverage.entries.length
+  && coverage.entries.every((entry, index) => index === 0 || coverage.entries[index - 1].stage.localeCompare(entry.stage) < 0);
 
 function validateCandidate(data, expectedId = null) {
   const valid = data && typeof data === "object" && !Array.isArray(data)
@@ -32,6 +46,7 @@ function validateCandidate(data, expectedId = null) {
     && (!Object.hasOwn(data, "strategy") || (strategies.has(data.strategy)
       && Array.isArray(data.related_stages) && data.related_stages.every((stage) => /^\d{2}$/.test(stage) && stage !== "00")
       && new Set(data.related_stages).size === data.related_stages.length))
+    && (!Object.hasOwn(data, "coverage") || (data.strategy === "integration" && validCoverage(data.coverage)))
     && (data.status === "committed"
       ? /^[0-9a-f]{40,64}$/.test(data.commit_hash) && timestamp(data.committed_at)
       : !Object.hasOwn(data, "commit_hash") && !Object.hasOwn(data, "committed_at"));
@@ -172,8 +187,106 @@ export class CandidateStore {
         related_stages: candidate.related_stages || [],
         commit_hash: candidate.commit_hash,
         committed_at: candidate.committed_at,
+        ...(candidate.coverage ? { coverage: candidate.coverage } : {}),
       })),
     };
+  }
+
+  effectiveCommitMode(workspaceRecord, stageRecord) {
+    return stageRecord.commit_mode || workspaceRecord.commit_mode || "manual";
+  }
+
+  coverageEntry(workspace, stage, stale = false) {
+    const stageRecord = this.context.storage.readStage(workspace, stage).data;
+    const execution = this.context.storage.readStageExecution(workspace, stage);
+    const current = execution ? this.context.readStageExecution(workspace, stage).data.current : null;
+    if (!current) {
+      const code = stale ? ERROR_CODES.CANDIDATE_COVERAGE_STALE : ERROR_CODES.CANDIDATE_COVERAGE_CURRENT_REQUIRED;
+      fail(code, stale ? "Confirmed integration coverage no longer matches a Current item" : "Every covered stage must have a Current execution item", { stage });
+    }
+    const workspaceRecord = this.context.storage.readWorkspace(workspace).data;
+    if (this.effectiveCommitMode(workspaceRecord, stageRecord) !== "per_item") {
+      const code = stale ? ERROR_CODES.CANDIDATE_COVERAGE_STALE : ERROR_CODES.INVALID_STATE;
+      fail(code, stale ? "Confirmed integration coverage no longer has per-item authorization" : "Every covered stage must use per_item commit mode", { stage });
+    }
+    if (["completed", "cancelled", "archived"].includes(stageRecord.status)) {
+      const code = stale ? ERROR_CODES.CANDIDATE_COVERAGE_STALE : ERROR_CODES.INVALID_STATE;
+      fail(code, stale ? "Confirmed integration coverage includes a terminal stage" : "Covered stages must be actionable", { stage, status: stageRecord.status });
+    }
+    return { stage, current_item_id: current.id, execution_revision: execution.revision };
+  }
+
+  confirmCoverage(workspace, id, selectedStages, confirmation) {
+    workspace = this.assertStartup(workspace);
+    if (confirmation !== "INTEGRATION_COVERAGE_CONFIRMED") fail(ERROR_CODES.CANDIDATE_COVERAGE_CONFIRMATION_REQUIRED, "Candidate coverage requires the exact INTEGRATION_COVERAGE_CONFIRMED confirmation");
+    const data = this.read(id, workspace, true);
+    if (data.strategy !== "integration") fail(ERROR_CODES.INVALID_STATE, "Only integration candidates can receive multi-stage Current coverage");
+    if (data.status !== "ready") fail(ERROR_CODES.INVALID_STATE, "Only ready candidates can receive multi-stage Current coverage", { status: data.status });
+    if (!Array.isArray(selectedStages)) fail(ERROR_CODES.INVALID_ARGUMENT, "Covered stages must be an array");
+    const stages = selectedStages.map(normalizeStageId);
+    if (stages.length < 2 || stages.length > coverageStageLimit) fail(ERROR_CODES.INVALID_ARGUMENT, `Coverage requires between 2 and ${coverageStageLimit} stages`);
+    if (new Set(stages).size !== stages.length) fail(ERROR_CODES.INVALID_ARGUMENT, "Covered stages must be unique");
+    const entries = [...stages].sort().map((stage) => this.coverageEntry(workspace, stage));
+    if (data.coverage && JSON.stringify(data.coverage.entries) === JSON.stringify(entries)) {
+      const { patch, ...metadata } = data;
+      return metadata;
+    }
+    data.coverage = { schema: 1, confirmed_at: new Date().toISOString(), entries };
+    data.updated_at = data.coverage.confirmed_at;
+    const { patch, ...metadata } = data;
+    this.write(metadata);
+    return metadata;
+  }
+
+  validateCoverage(workspace, data) {
+    if (!data.coverage) return null;
+    const actual = data.coverage.entries.map((entry) => {
+      try { return this.coverageEntry(workspace, entry.stage, true); }
+      catch (error) {
+        if (error.code === ERROR_CODES.NOT_FOUND) fail(ERROR_CODES.CANDIDATE_COVERAGE_STALE, "A stage from confirmed integration coverage is no longer available", { stage: entry.stage });
+        throw error;
+      }
+    });
+    const stale = actual.find((entry, index) => entry.current_item_id !== data.coverage.entries[index].current_item_id
+      || entry.execution_revision !== data.coverage.entries[index].execution_revision);
+    if (stale) fail(ERROR_CODES.CANDIDATE_COVERAGE_STALE, "Confirmed integration coverage changed before publication", {
+      stage: stale.stage,
+      expected: data.coverage.entries.find((entry) => entry.stage === stale.stage),
+      actual: stale,
+    });
+    const duplicate = this.projectionRecords(workspace)
+      .filter((candidate) => candidate.candidate !== data.candidate && candidate.status === "committed" && candidate.coverage)
+      .flatMap((candidate) => candidate.coverage.entries.map((entry) => ({ candidate: candidate.candidate, commit_hash: candidate.commit_hash, ...entry })))
+      .find((entry) => data.coverage.entries.some((covered) => covered.stage === entry.stage && covered.current_item_id === entry.current_item_id));
+    if (duplicate) fail(ERROR_CODES.CANDIDATE_COVERAGE_STALE, "A selected Current item was already published by confirmed integration coverage", duplicate);
+    return data.coverage;
+  }
+
+  committedCoverageProjection(workspace) {
+    const projection = { count: 0, by_stage: {} };
+    for (const candidate of this.projectionRecords(workspace)) {
+      if (candidate.status !== "committed" || !candidate.coverage) continue;
+      for (const entry of candidate.coverage.entries) {
+        let current = null;
+        try {
+          const execution = this.context.storage.readStageExecution(workspace, entry.stage);
+          current = execution ? this.context.readStageExecution(workspace, entry.stage).data.current : null;
+        } catch { continue; }
+        if (current?.id !== entry.current_item_id) continue;
+        projection.count += 1;
+        const stageProjection = projection.by_stage[entry.stage] ||= { count: 0, truncated: false, items: [] };
+        stageProjection.count += 1;
+        if (stageProjection.items.length >= projectionCoverageLimit) { stageProjection.truncated = true; continue; }
+        stageProjection.items.push({
+          candidate: candidate.candidate,
+          commit_hash: candidate.commit_hash,
+          current_item_id: entry.current_item_id,
+          covered_stages: candidate.coverage.entries.map((item) => item.stage),
+          committed_at: candidate.committed_at,
+        });
+      }
+    }
+    return projection;
   }
 
   capture(workspace, id, input, options = {}) {
@@ -220,6 +333,7 @@ export class CandidateStore {
     if (data.status !== "ready") fail(ERROR_CODES.INVALID_STATE, "Only ready candidates can be committed", { status: data.status });
     if (message !== undefined && (typeof message !== "string" || !message.trim())) fail(ERROR_CODES.INVALID_ARGUMENT, "Commit message must be a non-empty string");
     const commitMessage = message === undefined ? data.message : message.trim();
+    this.validateCoverage(workspace, data);
     let metadata;
     const published = commitPatch(this.context.storage.projectRoot, data.base_head, data.patch, commitMessage, {
       expectedHead: options.expectedHead,
@@ -319,7 +433,7 @@ export class CandidateStore {
     options.beforeCandidate?.(inspection);
     if (repositoryState(this.context.storage.projectRoot).head !== inspection.base_head) fail(ERROR_CODES.COMMIT_ALL_STALE_PLAN, "Git HEAD no longer matches the confirmed commit-all plan", { expected_head: inspection.base_head });
     const patchHash = (value) => createHash("sha256").update(value).digest("hex");
-    const duplicate = this.projectionRecords(workspace).filter((candidate) => ["draft", "ready"].includes(candidate.status)
+    const duplicate = this.projectionRecords(workspace).filter((candidate) => ["draft", "ready"].includes(candidate.status) && !candidate.coverage
       && candidate.strategy === "integration" && candidate.base_head === inspection.base_head
       && candidate.message === inspection.message && JSON.stringify(candidate.related_stages || []) === JSON.stringify(inspection.contributing_stages.map((item) => item.stage)))
       .find((candidate) => {

@@ -300,7 +300,7 @@ test("per-item resume policy authorizes bounded commits without changing ledger 
     assert.match(resumed.data.resume.instruction, /read_effective_commit_mode/);
     assert.match(resumed.data.resume.instruction, /create it before complete-current/);
     assert.match(resumed.data.resume.instruction, /Only a ready exact candidate explicitly related to this stage/);
-    assert.match(resumed.data.resume.instruction, /Shared foundation and integration candidates do not satisfy Current completion/);
+    assert.match(resumed.data.resume.instruction, /Shared foundation and unconfirmed integration candidates do not satisfy Current completion/);
     assert.match(resumed.data.resume.instruction, /do not complete Current/);
     context.setWorkspaceCommitMode("999984", "manual");
     assert.deepEqual(context.readEffectiveCommitMode("999984", "02").data, { workspace: "999984", stage: "02", mode: "manual", source: "workspace" });

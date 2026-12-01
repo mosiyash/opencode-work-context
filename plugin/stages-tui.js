@@ -45,6 +45,14 @@ const stageCandidateText = (stage) => {
   const others = candidate.related_stages.filter((related) => related !== stage.id);
   return `Pending: ${candidate.status} · ${candidate.strategy}${others.length ? ` · also ${others.join(", ")}` : ""}`;
 };
+const stageCoverageText = (stage) => {
+  const coverage = stage.committed_coverage;
+  if (!coverage?.count) return null;
+  if (coverage.count > 1) return `Published Current: ${coverage.count} integration commits${coverage.truncated ? " (details truncated)" : ""}`;
+  const [item] = coverage.items;
+  const others = item.covered_stages.filter((covered) => covered !== stage.id);
+  return `Published Current: ${item.candidate} · ${item.commit_hash.slice(0, 8)}${others.length ? ` · also ${others.join(", ")}` : ""}`;
+};
 export const checklistSummaryText = (execution) => {
   if (!execution) return null;
   const done = execution.completed?.length || 0;
@@ -103,7 +111,7 @@ const renderStagesContent = (result, theme, runtime = defaultRuntime, attention,
         stage.tracker_links?.length && `Tasks: ${stage.tracker_links.map(trackerLinkText).join(", ")}`,
         stage.depends_on?.length && `Deps: ${formatStageIds(stage.depends_on)}`,
       ].filter(Boolean).join(" · ");
-      const metadata = showDependencies ? [recommendation, stage.commit_mode && `Commits: ${stage.commit_mode.replace("_", "-")} (override)`, stageMetadata, stageCandidateText(stage), stage.current && checklistSummaryText(stage.execution)].filter(Boolean).join("\n") : "";
+      const metadata = showDependencies ? [recommendation, stage.commit_mode && `Commits: ${stage.commit_mode.replace("_", "-")} (override)`, stageMetadata, stageCandidateText(stage), stageCoverageText(stage), stage.current && checklistSummaryText(stage.execution)].filter(Boolean).join("\n") : "";
       const attentionSignal = attentionSummaryText(unread);
       const onMouseDown = (event) => {
         if (event?.button != null && event.button !== 0) return;
