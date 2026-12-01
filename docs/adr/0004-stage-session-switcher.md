@@ -46,20 +46,24 @@ execution, it attempts to delete the unbound native session. If command
 execution fails after navigation, the native session remains visible so the
 user can inspect the error or retry explicitly.
 
-The canonical start operation also enforces the native-session association
-boundary. An OpenCode session already associated with an active stage cannot
-start a different stage session. The operation returns
+The canonical start operation also enforces immutable native-session stage
+affinity. The earliest historical stage associated with an OpenCode session is
+its permanent affinity, so that native session cannot start any different stage
+session. The operation returns
 `CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED` before changing stage metadata or
-the session event stream. Switching requires a separate OpenCode session or an
-explicit handoff or close; implicit handoff is not a recovery mechanism.
+the session event stream. Switching requires a separate OpenCode session.
+Handoff, close, finish, abandon, archive, workspace completion, stage reopen,
+and stage restore end or change lifecycle state without transferring affinity.
 
-Read-only snapshots diagnose legacy duplicate active associations as
-`SESSION_ASSOCIATION_SPLIT_BRAIN`. Recovery guidance preserves the earliest
-association as the presumed original until reviewed and requires an explicit
-handoff or close of the incorrect later association. Detection never
-force-closes either session. Contextual mutations fail closed while the current
-OpenCode session resolves to more than one active association; an operator must
-name the incorrect workspace and stage explicitly during recovery.
+Read-only snapshots diagnose a legacy active association that conflicts with
+the earliest historical affinity as `SESSION_ASSOCIATION_SPLIT_BRAIN`. Recovery
+guidance preserves that earliest association as the presumed original affinity
+and requires an explicit handoff or close of the incorrect later active
+association. Detection never force-closes either session. Contextual mutations
+fail closed while the conflict is active; an operator must name the incorrect
+workspace and stage explicitly during recovery. Closing the incorrect
+association restores access to the original affinity but does not permit future
+rebinding to the incorrect stage.
 
 ## Stage behavior
 

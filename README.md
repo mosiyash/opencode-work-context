@@ -474,26 +474,30 @@ when the host supports deletion; a navigation failure leaves the new linked
 session available for a later switch.
 
 `work_context_start_session` never rebinds the OpenCode session that invokes it.
-If that native session is already associated with another active stage, the
-operation fails atomically with
+The first work-context stage associated with a native OpenCode session becomes
+that session's immutable stage affinity. If the session later requests any
+other stage, the operation fails atomically with
 `CURRENT_OPENCODE_SESSION_ALREADY_ASSOCIATED`. The error identifies the current
 and requested stage sessions and directs the caller to open a separate OpenCode
-session or explicitly hand off or close the current stage first. Repeating the
-operation for the already-associated stage retains the existing
+session. Handoff, close, finish, abandon, archive, workspace completion, and
+stage restoration never transfer or clear affinity. Repeating the operation
+for the already-associated stage retains the existing
 `ACTIVE_SESSION_EXISTS` result and never creates a duplicate.
 The same association invariant applies when the core creates a workspace; the
 structured create tool leaves a new workspace unassociated when invoked from an
-already-associated OpenCode session.
+OpenCode session with either an active or historical affinity.
 
 Read-only stage and workspace snapshots include `sessionDiagnostics`. Legacy
-event streams in which one OpenCode session is associated with multiple active
-stage sessions report `SESSION_ASSOCIATION_SPLIT_BRAIN` and non-destructive
-recovery guidance. Recovery treats the earliest active association as the
-presumed original pending review and never recommends force-closing it merely
-because a later conflicting association exists.
+event streams in which an active association conflicts with the earliest
+historical affinity report `SESSION_ASSOCIATION_SPLIT_BRAIN` and non-destructive
+recovery guidance. Recovery treats the earliest historical association as the
+presumed original affinity and never recommends force-closing it merely because
+a later conflicting association exists.
 Contextual mutations that omit an ambiguous workspace or stage fail with the
 same `SESSION_ASSOCIATION_SPLIT_BRAIN` code. Recovery must name the incorrect
-workspace and stage explicitly before handing it off or closing it.
+workspace and stage explicitly before handing it off or closing it. Closing the
+incorrect association restores normal access to the original affinity but does
+not authorize the native session to bind to the incorrect stage again.
 
 The command palette still exposes `work_context.actions` for the broader action
 modal. Its command actions only prepare visible `/wc` commands and never submit

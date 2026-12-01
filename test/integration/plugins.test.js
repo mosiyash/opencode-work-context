@@ -483,6 +483,12 @@ test("create tool does not switch from an existing workspace", async () => {
     assert.notEqual(first.data.session_id, second.data.session_id);
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared").workspace, first.data.workspace);
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", second.data.workspace), null);
+
+    fixture.context.handoff(first.data.workspace, "01", first.data.session_id);
+    const third = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Third" }, executeContext)).output);
+    assert.equal(third.ok, true);
+    assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", third.data.workspace, null, null), null);
+    assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", first.data.workspace, "01", null).session_id, first.data.session_id);
   } finally {
     fixture.cleanup();
   }
