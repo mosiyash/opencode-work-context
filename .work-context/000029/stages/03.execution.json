@@ -1,0 +1,95 @@
+{
+  "schema": 3,
+  "workspace": "000029",
+  "stage": "03",
+  "revision": 13,
+  "created_at": "2026-12-01T14:46:47.103Z",
+  "updated_at": "2026-12-01T15:30:18.557Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "70fb070e-5ce3-45a8-9db1-3b0ad492950d",
+        "text": "Implement dependency delegation and structured handoffs without disturbing unrelated concurrent changes",
+        "details": "Reuse targeted live-session notice infrastructure; update authoritative contracts, generated command surfaces, documentation, and tests."
+      },
+      {
+        "id": "7e94dfbc-dba8-4496-9681-ff9509dd6d98",
+        "text": "Correct the checklist modal detail layout regression shown by the user",
+        "details": "The Current item's details text must use the available modal width instead of wrapping into a one-character column."
+      }
+    ],
+    "completed": [
+      {
+        "id": "74e3d6d1-8df9-473a-b36b-6baef107f996",
+        "text": "Map dependency and notice contracts",
+        "details": "Inspect stage lifecycle, dependency validation, finish flow, resume/sidebar projections, targeted live-session delivery, and the checklist modal's one-character details wrapping. Identify existing concurrent changes that must be preserved."
+      },
+      {
+        "id": "eacbf9cb-38d5-4710-93ec-76748a987c1f",
+        "text": "Design bounded handoff model and operations",
+        "details": "Define delegation, dependency add/remove, intermediate publish, final-on-finish behavior, idempotency, evidence bounds, and stable errors."
+      },
+      {
+        "id": "0c03c928-08d3-4e20-a3b7-2ce9fa18b2a5",
+        "text": "Implement core and plugin contracts",
+        "details": "Add storage/core operations, public tool definitions and wrappers, live notice delivery, and fallback projections with the smallest coherent change."
+      },
+      {
+        "id": "594777fd-e0a2-4958-8eb2-55f94e27143d",
+        "text": "Update documentation and tests",
+        "details": "Update the authoritative command contract and relevant ADR/reference docs; add focused unit and integration coverage."
+      },
+      {
+        "id": "63388c06-840b-454b-9a1c-4ff6fe20a384",
+        "text": "Verify and independently review",
+        "details": "Run targeted and full required checks, inspect the final diff boundary, and address correctness, concurrency, and regression findings."
+      },
+      {
+        "id": "16954d69-edee-4a21-9b29-d3287d53c954",
+        "text": "Fix checklist modal detail layout",
+        "details": "Reproduce the narrow details column, correct the TUI layout with minimal styling changes, and add a regression test."
+      },
+      {
+        "id": "e293f0c4-4ee9-4e5e-a0f5-20d9294a0a41",
+        "text": "Remediate final review findings",
+        "details": "Raised the bounded target capacity to the maximum possible direct-dependent fan-out, rejected compacted legacy ledgers that lack monotonic counters, stabilized malformed-ledger errors, and added regression coverage. Focused and full verification passed; follow-up deep review found no actionable findings."
+      }
+    ],
+    "remaining": [],
+    "decisions": [
+      {
+        "id": "bd6bdfb5-22a5-4422-a1c5-fc74c332d1d3",
+        "text": "Persist dependency exchanges in a bounded workspace handoff ledger",
+        "details": "Use a versioned tracked workspace-local JSON ledger for immutable handoff and dependency-status records; keep delivery cursors local-only and per native session."
+      },
+      {
+        "id": "9a72e20a-27cf-4726-8de0-aa4d6aa0632e",
+        "text": "Treat edge removal as retirement, not deletion",
+        "details": "Removing a dependency keeps historical handoff records but excludes them from current resume/sidebar context and pending live delivery."
+      },
+      {
+        "id": "0a04b7b5-a4d8-4e05-90ce-e22aeeb152cc",
+        "text": "Keep lifecycle satisfaction authoritative",
+        "details": "Intermediate handoffs never satisfy dependencies. Final finish handoffs and status notices inform dependents, while completed/archived lifecycle states alone determine blocking."
+      },
+      {
+        "id": "4700258d-2d5e-4c75-9fe8-b8297073253a",
+        "text": "Use explicit source evidence only",
+        "details": "Handoff evidence contains only validated committed candidates or Git commits explicitly supplied by the publisher; stage relations never imply commit ownership."
+      },
+      {
+        "id": "289d765f-03d2-4018-9752-cda174e570e8",
+        "text": "Fix checklist guidance as opaque option metadata",
+        "details": "Do not pass execution details through DialogSelect's reserved details field; use plugin-private guidance metadata and open the dedicated details view on selection."
+      },
+      {
+        "id": "b0e0662d-6bfe-4312-a4d3-ede220472a76",
+        "text": "Independent deep review findings were remediated",
+        "details": "Added lifecycle-safe ledger compaction, edge generations, monotonic identities, legacy schema compatibility, HEAD reachability checks, pre-parse file bounds, and documented same-workspace trust. Final review reported no blocking findings."
+      }
+    ],
+    "blockers": [],
+    "verification": []
+  }
+}

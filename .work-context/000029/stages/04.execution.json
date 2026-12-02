@@ -1,0 +1,118 @@
+{
+  "schema": 3,
+  "workspace": "000029",
+  "stage": "04",
+  "revision": 10,
+  "created_at": "2026-12-01T08:29:59.966Z",
+  "updated_at": "2026-12-01T09:39:50.188Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "37d471d4-f21d-4beb-874a-3678d9878d6a",
+        "text": "Make stage creation side-effect free with respect to OpenCode session association."
+      },
+      {
+        "id": "719fd027-7f0c-4d8e-b7c9-5554b15247fb",
+        "text": "Keep explicit resume as the sole session-start transition and preserve cross-stage resume guards."
+      },
+      {
+        "id": "84ea1479-54d3-4277-9360-a82d5a73f11a",
+        "text": "Update authoritative protocol documentation and regression coverage."
+      },
+      {
+        "id": "03a58dbc-f0ab-419e-94c3-f133a8d00cd2",
+        "text": "Make native OpenCode-session affinity to a work-context stage immutable across lifecycle transitions."
+      },
+      {
+        "id": "f8c8ed4c-53ac-4f4b-94ff-4f76ca76fcc2",
+        "text": "Prevent navigation and UI flows from reusing the current native session for another stage."
+      }
+    ],
+    "completed": [
+      {
+        "id": "e3e76967-6aa4-4ae1-906f-56717e04b29c",
+        "text": "Change stage-add behavior and regression tests",
+        "details": "Locate the stage creation/session-binding path, remove implicit session start for unassociated callers, and cover both associated and unassociated stage-add scenarios without weakening explicit resume protections."
+      },
+      {
+        "id": "e1c8a6d4-339d-4838-abdd-5d0b48f917e1",
+        "text": "Update the published stage-add contract",
+        "details": "Adjust package-managed command templates and authoritative documentation to state that stage creation always leaves the invoking session unchanged and produces a planned stage."
+      },
+      {
+        "id": "30225a4b-2892-4a50-8398-5ebd3fa50a60",
+        "text": "Run verification and review compatibility",
+        "details": "Run focused and required suites, inspect generated artifacts or snapshots, and check for regressions in explicit resume and lifecycle behavior."
+      },
+      {
+        "id": "ff4dcebc-304d-4627-9d32-74b17bd73251",
+        "text": "Implement immutable session affinity and stable conflicts",
+        "details": "Trace every session binding and lookup path, persist or derive historical affinity safely, reject cross-stage rebinding atomically after any lifecycle transition, and add focused core/integration regressions while preserving same-stage continuation and multi-session collaboration."
+      },
+      {
+        "id": "77686b95-1ce4-46fd-b52f-96f1a73b53f6",
+        "text": "Align navigation, recovery, and public contract",
+        "details": "Ensure switchers open or focus a separate native session for another stage, define narrowly scoped recovery semantics if needed, document the invariant in authoritative sources and an ADR, and synchronize generated command projections."
+      },
+      {
+        "id": "eb743880-ce0a-4540-91e4-c6ac4497c2e0",
+        "text": "Run full compatibility and invariant verification",
+        "details": "Run focused and clean full suites, language and projection checks, inspect legacy migration behavior, and obtain an independent architecture/regression review."
+      }
+    ],
+    "remaining": [],
+    "decisions": [
+      {
+        "id": "38e64f89-82de-45db-b524-d1cc50664802",
+        "text": "`stage add` must never start or associate a stage session; only explicit `resume` may do so."
+      },
+      {
+        "id": "6dda8cf7-6d70-4945-808d-b9e8d1a49145",
+        "text": "A native OpenCode session retains affinity to its first associated work-context stage across all normal lifecycle transitions."
+      },
+      {
+        "id": "eaebe4e4-0cfe-4c52-81b9-bc55699d7c7c",
+        "text": "Normal handoff, close, finish, abandon, and archive operations must not authorize cross-stage reuse of the same native OpenCode session."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "8abcab21-cc37-4862-8d81-19fba3738878",
+        "text": "Focused integration suite passed",
+        "details": "`node --test test/integration/plugins.test.js` passed all 26 tests in the shared worktree."
+      },
+      {
+        "id": "a9b7c8ac-da93-42ae-abc6-682329a03ce8",
+        "text": "Clean HEAD full suite passed",
+        "details": "A detached clean worktree at HEAD passed `npm test`: 368 tests, 366 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "0576b49d-87f0-4fda-bc0a-582438e566ae",
+        "text": "Repository language check passed",
+        "details": "A detached clean worktree at HEAD passed `npm run check:language` for 404 repository files."
+      },
+      {
+        "id": "d665015d-5900-4f99-b626-9d07448f6e92",
+        "text": "Committed range review found no issues",
+        "details": "Independent reviewer found no correctness, regression, association-safety, resume, test, or documentation consistency findings in e8d86ab..HEAD; `git diff --check` also passed."
+      },
+      {
+        "id": "99b3e42e-b755-4fc4-bf0e-707a8c99d08f",
+        "text": "Final clean compatibility suite passed",
+        "details": "Detached clean worktree at commit 157279a passed `npm test`: 398 tests, 396 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "1d843fc9-72f3-4fac-8619-b2d30b000995",
+        "text": "Release preflight checks passed",
+        "details": "`npm run check:language`, `npm pack --dry-run`, `git diff --check`, and clean working-tree verification passed at commit 157279a."
+      },
+      {
+        "id": "e66cd959-2fb2-40cf-afbf-9b9c39b7a449",
+        "text": "Final deep review approved release",
+        "details": "Independent deep reviewer found no blocking findings and judged commit 157279a suitable to release; one low-risk modal continuation coverage gap remains."
+      }
+    ]
+  }
+}

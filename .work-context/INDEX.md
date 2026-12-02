@@ -10,6 +10,7 @@
 | 000008 | Functionality optimization | in_progress | 2026-09-03T07:23:25.522Z |
 | 000023 | Delivery Explain and Runtime Doctor Contracts | completed | 2026-11-19T09:06:56.779Z |
 | 000019 | Gitlab fixes | completed | 2026-11-15T10:55:12.941Z |
+| 000029 | Git commit multiple parallel changes | in_progress | 2026-12-01T06:42:14.327Z |
 | 000001 | Research persistent TUI stages panel | completed | 2026-08-30T04:39:36.617Z |
 | 000012 | Notify when background sessions need attention | completed | 2026-11-06T04:17:32.658Z |
 | 000009 | Restore default leader key | completed | 2026-09-04T04:17:47.879Z |

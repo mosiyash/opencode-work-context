@@ -1,0 +1,118 @@
+{
+  "schema": 3,
+  "workspace": "000029",
+  "stage": "02",
+  "revision": 3,
+  "created_at": "2026-12-01T08:32:46.790Z",
+  "updated_at": "2026-12-01T09:03:18.665Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "fa3d2ca4-d001-48e6-8b35-a30f88d09c2e",
+        "text": "Explicit revision-safe Current coverage for ready integration candidates"
+      },
+      {
+        "id": "39c1ae5d-9bec-444a-b787-2207ee9ce9f6",
+        "text": "One-time targeted system notices plus durable resume/sidebar fallback"
+      },
+      {
+        "id": "bc30132a-31a7-4cd6-b087-1576130e2458",
+        "text": "Synchronized public command, tool, protocol, ADR, and package contracts"
+      }
+    ],
+    "completed": [
+      {
+        "id": "4d2b3266-5856-40ea-8210-b8e5bb8e7f7e",
+        "text": "Mapped candidate publication, execution revision, session association, and plugin hook boundaries"
+      },
+      {
+        "id": "46c2f853-0e49-42ea-aad5-0ea14130f61b",
+        "text": "Implemented coverage confirmation, stale publication checks, durable projections, and targeted notice transport"
+      },
+      {
+        "id": "6d736ae4-397e-4573-a32a-6158f4857bec",
+        "text": "Added focused coverage, notice, snapshot, and sidebar tests"
+      },
+      {
+        "id": "3f64876d-49a0-4ea2-bccb-3c65059abcb9",
+        "text": "Closed storage, configured-root, rollback, commit-all, legacy, hook, cursor, and wrapper regression gaps"
+      },
+      {
+        "id": "687f725c-a3f0-4131-87c2-592803a147d1",
+        "text": "Synchronized generated command and completed full verification"
+      },
+      {
+        "id": "5dd3177a-34e1-4a7e-bbd5-f40ca70f4132",
+        "text": "Addressed all material findings from repeated independent correctness and security reviews"
+      },
+      {
+        "id": "94962c69-8217-41ba-845f-107882e64b69",
+        "text": "Publish the verified multi-stage integration coverage and live-notice feature",
+        "details": "Implementation, contracts, generated command, focused and full verification, package dry run, and independent security review are complete. Re-read effective per-item mode, publish only the exact feature boundary without unrelated work-context changes, then complete Current."
+      }
+    ],
+    "remaining": [],
+    "decisions": [
+      {
+        "id": "dc15ffc5-f32d-4017-a945-a75cd23a8394",
+        "text": "Use work_context_confirm_candidate_coverage with exact INTEGRATION_COVERAGE_CONFIRMED authorization"
+      },
+      {
+        "id": "03f37566-b954-42a7-bfec-04a602be402a",
+        "text": "Require a ready startup integration candidate and 2-20 unique per-item stages with Current items"
+      },
+      {
+        "id": "47989b78-ef2f-4e86-bc8a-ab82224e82ab",
+        "text": "Treat relatedStages only as traceability; coverage snapshots stage, Current item ID, and execution revision"
+      },
+      {
+        "id": "41c36224-9a99-416a-b066-310d6fa80adf",
+        "text": "Reject stale coverage before Git mutation and never advance execution ledgers during publication"
+      },
+      {
+        "id": "0c540af1-515a-4add-a384-e62c353d5fd7",
+        "text": "Deliver notices through experimental.chat.system.transform and validated project-local operational storage, not attention or prompts"
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "6073edd6-281c-425b-bc4c-a8d167fa81e4",
+        "text": "Focused candidate coverage tests pass"
+      },
+      {
+        "id": "5ff712b7-bed7-46a7-a8d1-d99e0a2164a2",
+        "text": "Focused integration notice tests pass"
+      },
+      {
+        "id": "9ff5992a-4764-4b91-83c0-75bbd375ac36",
+        "text": "Stages snapshot/sidebar test suite passes"
+      },
+      {
+        "id": "7e4df667-0757-4974-a233-bdbbfb4ae81e",
+        "text": "npm test passed: 388 passed, 2 skipped"
+      },
+      {
+        "id": "85dc82c7-2d54-4a4a-afa7-f6651ceae3e8",
+        "text": "npm run test:integration passed: 26 passed"
+      },
+      {
+        "id": "1a2a524e-4917-4d58-84ab-88fc89b9af35",
+        "text": "npm run check:language passed"
+      },
+      {
+        "id": "a09ccba4-315c-4590-b9a6-344c5309ede0",
+        "text": "npm pack --dry-run included the new tool and notice module"
+      },
+      {
+        "id": "f24b4660-4ff3-4d23-a6d2-fb5bbd53dfbf",
+        "text": "git diff --check passed"
+      },
+      {
+        "id": "5bc61445-b84f-4c76-9531-bf67990aefd6",
+        "text": "Independent correctness and security review completed with material findings addressed"
+      }
+    ]
+  }
+}

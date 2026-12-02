@@ -1,0 +1,97 @@
+{
+  "schema": 2,
+  "workspace": "000028",
+  "stage": "05",
+  "revision": 8,
+  "created_at": "2026-11-30T19:53:48.630Z",
+  "updated_at": "2026-12-01T04:23:26.637Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "c3fa3436-4848-4719-b77c-7fca8773579a",
+        "text": "Prevent a native OpenCode session from being rebound to another active stage through start_session"
+      },
+      {
+        "id": "de309b6d-2977-4dc0-b0da-f9671d7920a1",
+        "text": "Detect legacy split-brain session associations without destructive automatic recovery"
+      },
+      {
+        "id": "97954a08-b129-4024-812f-8e4dbdb6635d",
+        "text": "Preserve explicit takeover for genuinely separate OpenCode sessions"
+      }
+    ],
+    "completed": [
+      {
+        "id": "bca5a441-78cc-444e-a113-53e53222adeb",
+        "text": "Enforce atomic start_session association invariant"
+      },
+      {
+        "id": "610702d1-6295-4126-b226-914faab39765",
+        "text": "Add split-brain diagnostics"
+      },
+      {
+        "id": "334e5e11-43cf-4b8d-a1c3-926b9522f250",
+        "text": "Add regression and atomicity coverage"
+      },
+      {
+        "id": "c5b1093e-a45e-4522-8bff-8ed828c0c288",
+        "text": "Update session contract documentation"
+      },
+      {
+        "id": "1b9e2494-ea2c-4b7a-b482-3400a62338e6",
+        "text": "Run verification and independent review"
+      }
+    ],
+    "remaining": [],
+    "decisions": [
+      {
+        "id": "6f8cafec-64d6-42a9-b9ff-415c3da35c3e",
+        "text": "Use a typed fail-closed conflict rather than hidden auto-handoff."
+      },
+      {
+        "id": "1e8d5133-ac6d-4c7e-a489-2cd1aac92d4c",
+        "text": "Retain ACTIVE_SESSION_EXISTS for repeated start_session on the already-associated target stage."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "7fe7c16a-7aa8-4eeb-b559-4c4e39a2e0e5",
+        "text": "Targeted core, integration, and snapshot regression tests passed."
+      },
+      {
+        "id": "c3b9a308-c165-480c-bf1a-78858a908d9a",
+        "text": "Full npm test passed: 368 tests, 366 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "ced07de1-d987-46e0-8b12-7cdbbdae060f",
+        "text": "TUI smoke suite passed: 113 tests."
+      },
+      {
+        "id": "fa1c10b4-e232-4236-89fd-30272352f358",
+        "text": "Repository language check passed for 406 files."
+      },
+      {
+        "id": "5e5f3c22-2368-40ca-b115-d07e006b38e8",
+        "text": "git diff --check passed."
+      },
+      {
+        "id": "b4b8cb77-d185-4767-85c6-b09428693d82",
+        "text": "Independent review found no remaining blocking issues after recovery guard fixes."
+      },
+      {
+        "id": "2697fb7a-266e-433b-89ac-8fa6d4bd1fd2",
+        "text": "Release commit e8d86ab and tag v0.14.1 were pushed to main."
+      },
+      {
+        "id": "cd822776-4d41-47aa-a700-27c6f73be153",
+        "text": "Trusted Publishing workflow 46575030133 completed successfully."
+      },
+      {
+        "id": "d09ecdfb-0c48-42ae-b853-4d673f311062",
+        "text": "npm registry version and latest dist-tag were verified as 0.14.1."
+      }
+    ]
+  }
+}
