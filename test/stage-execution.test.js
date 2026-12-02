@@ -431,6 +431,8 @@ test("help exposes all stage execution operations", () => {
     assert.match(help.syntax, /stage execution replace/);
     assert.match(help.syntax, /stage execution update/);
     assert.match(help.syntax, /stage execution complete-current/);
-    assert.match(help.note, /bounded stage-local operational checkpoint/);
+    const scoped = context.help("stage execution complete-current").data;
+    assert.equal(scoped.tool, "work_context_complete_current");
+    assert.match(scoped.note, /moves only Current to Completed/);
   } finally { removeRoot(root); }
 });

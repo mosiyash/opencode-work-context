@@ -43,8 +43,10 @@ const writeCommand = (root, value = WORK_CONTEXT_PROTOCOL_MARKER) => write(root,
 const findingIds = (result) => result.findings.map((finding) => finding.id);
 
 test("protocol descriptor advertises both commit-all phases", () => {
+  assert.deepEqual(WORK_CONTEXT_PROTOCOL, { schema: 1, major: 2, minor: 0 });
   assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("commit.inspect_all"));
   assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("commit.all"));
+  assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("help.scoped"));
 });
 const snapshot = (root, relative = "") => fs.readdirSync(path.join(root, relative), { withFileTypes: true })
   .sort((left, right) => left.name.localeCompare(right.name))
@@ -99,6 +101,14 @@ test("delivery doctor gives major mismatch precedence and reports same-major dri
   const root = makeRoot();
   try {
     write(root, ".opencode/opencode.json", json({ plugin: [`opencode-work-context@${VERSION}`] }));
+    writeCommand(root, marker({ major: 1, minor: 7, descriptor_hash: `sha256:${"0".repeat(64)}` }));
+    assert.throws(
+      () => doctorDelivery(root, { loadedPlugin: loadedEvidence({ module_origin: "managed_cache" }) }),
+      (error) => error.code === ERROR_CODES.DELIVERY_COMMAND_PROTOCOL_MISMATCH
+        && error.details.command_major === 1
+        && error.details.loaded_major === 2,
+    );
+
     writeCommand(root, marker({ major: WORK_CONTEXT_PROTOCOL.major + 1, descriptor_hash: `sha256:${"0".repeat(64)}` }));
     assert.throws(
       () => doctorDelivery(root, { loadedPlugin: loadedEvidence({ module_origin: "managed_cache" }) }),

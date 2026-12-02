@@ -7,6 +7,8 @@ import { normalizeStageId, normalizeWorkspaceId, WorkContext } from "../src/inde
 import { ERROR_CODES, WorkContextError } from "../src/errors.js";
 import { event } from "../src/sessions.js";
 import { renderTitle } from "../src/title.js";
+import { WORK_CONTEXT_COMMAND_ROUTES } from "../src/command-help.js";
+import { createToolDefinitions } from "../src/tool-definitions.js";
 
 const makeRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), "work-context-test-"));
 const removeRoot = (root) => fs.rmSync(root, { recursive: true, force: true });
@@ -884,10 +886,11 @@ test("abandoning a stage session preserves the stage as resumable", () => {
   } finally { removeRoot(root); }
 });
 
-test("help exposes stage lifecycle commands without internal session or duplicate commands", () => {
+test("help exposes the command catalog and exact scoped contracts", () => {
   const root = makeRoot();
   try {
-    const syntax = WorkContext.open(root).help().data.syntax;
+    const context = WorkContext.open(root);
+    const syntax = context.help().data.syntax;
     assert.match(syntax, /stage handoff/);
     assert.match(syntax, /stage abandon/);
     assert.match(syntax, /stage reopen/);
@@ -898,6 +901,47 @@ test("help exposes stage lifecycle commands without internal session or duplicat
     assert.match(syntax, /workspace reopen/);
     assert.match(syntax, /stage update/);
     assert.doesNotMatch(syntax, /session close|handoff\|knowledge/);
+
+    const restore = context.help("stage restore").data;
+    assert.equal(restore.matched, true);
+    assert.equal(restore.selector, "stage restore");
+    assert.equal(restore.tool, "work_context_restore_stage");
+    assert.match(restore.syntax, /reason/);
+    assert.match(restore.note, /saved pre-archive status/);
+
+    const unknown = context.help("stage restore 000001 02").data;
+    assert.equal(unknown.matched, false);
+    assert.match(unknown.note, /Do not perform a mutating operation/);
+
+    for (const [selector, token, contract] of [
+      ["candidate confirm-coverage", "INTEGRATION_COVERAGE_CONFIRMED", /CANDIDATE_COVERAGE_STALE/],
+      ["commit all confirm", "COMMIT_ALL_CONFIRMED", /COMMIT_ALL_STALE_PLAN/],
+      ["delivery mark", "DELIVERY_CONFIRMED", /never deploy/],
+      ["stage force-close", "FORCE_CLOSE", /stale active association/],
+      ["stage finish", "stage finish", /explicit user lifecycle request/],
+      ["resume", "resume", /without exposing raw IDs/],
+    ]) {
+      const scoped = context.help(selector).data;
+      assert.match(scoped.syntax, new RegExp(token));
+      assert.match(scoped.note, contract);
+    }
+    assert.match(context.help("profiles reset").data.note, /exact RESET_PROFILES confirmation token/);
+  } finally { removeRoot(root); }
+});
+
+test("every scoped help route resolves to a registered structured tool", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root);
+    const tools = createToolDefinitions();
+    assert.equal(new Set(WORK_CONTEXT_COMMAND_ROUTES.map((route) => route.selector)).size, WORK_CONTEXT_COMMAND_ROUTES.length);
+    for (const route of WORK_CONTEXT_COMMAND_ROUTES) {
+      const help = context.help(route.selector).data;
+      assert.equal(help.matched, true, route.selector);
+      assert.equal(help.tool, route.tool, route.selector);
+      assert.ok(tools[route.tool], `${route.selector} maps to missing ${route.tool}`);
+      assert.ok(help.guidance.length > 3, `${route.selector} must include scoped guidance`);
+    }
   } finally { removeRoot(root); }
 });
 

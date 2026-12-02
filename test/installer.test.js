@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { defaultConfig } from "../src/storage.js";
 import { WORK_CONTEXT_PROTOCOL_MARKER } from "../src/protocol.js";
+import { WORK_CONTEXT_COMMAND_ROUTES } from "../src/command-help.js";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageManifest = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
@@ -63,11 +64,18 @@ const assertIntegration = (root) => {
 };
 
 test("checked-in slash command matches the packaged source", () => {
+  const command = fs.readFileSync(path.join(packageRoot, "commands", "wc.md"), "utf8");
   assert.equal(
     fs.readFileSync(path.join(packageRoot, ".opencode", "commands", "wc.md"), "utf8"),
-    fs.readFileSync(path.join(packageRoot, "commands", "wc.md"), "utf8"),
+    command,
   );
-  assert.match(fs.readFileSync(path.join(packageRoot, "commands", "wc.md"), "utf8"), new RegExp(WORK_CONTEXT_PROTOCOL_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(command, new RegExp(WORK_CONTEXT_PROTOCOL_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.ok(command.length < 12000, `slash command must remain compact, received ${command.length} bytes`);
+  assert.match(command, /call `work_context_help` with the\ncanonical command selector/);
+  assert.doesNotMatch(command, /candidate publication revalidates confirmed coverage/);
+  const mappings = [...command.matchAll(/^- `([^`]+)`(?: \([^)]*\))? -> `([^`]+)`$/gm)]
+    .map((match) => ({ selector: match[1], tool: match[2] }));
+  assert.deepEqual(mappings, WORK_CONTEXT_COMMAND_ROUTES.map(({ selector, tool }) => ({ selector, tool })));
 });
 
 test("installer keeps standalone npm files at project root", () => {
@@ -278,7 +286,7 @@ test("sync-command refreshes only the generated slash command", () => {
     assert.equal(fs.readFileSync(path.join(root, ".opencode", "commands", "wc.md"), "utf8"), fs.readFileSync(path.join(packageRoot, "commands", "wc.md"), "utf8"));
     assert.equal(fs.readFileSync(path.join(root, ".opencode", "commands", "commited.md"), "utf8"), fs.readFileSync(path.join(packageRoot, "commands", "commited.md"), "utf8"));
     assert.match(fs.readFileSync(path.join(root, ".opencode", "commands", "wc.md"), "utf8"), new RegExp(WORK_CONTEXT_PROTOCOL_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    assert.match(fs.readFileSync(path.join(root, ".opencode", "commands", "wc.md"), "utf8"), /work only on Current by default/);
+    assert.match(fs.readFileSync(path.join(root, ".opencode", "commands", "wc.md"), "utf8"), /call `work_context_help` with the\ncanonical command selector/);
     assert.equal(fs.readFileSync(path.join(root, ".opencode", "sentinel"), "utf8"), "preserve\n");
     assert.equal(fs.readFileSync(path.join(root, ".opencode", "work-context.md"), "utf8"), "Project-specific workflow\n");
     assert.equal(fs.existsSync(path.join(root, "package.json")), false);

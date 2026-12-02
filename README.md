@@ -319,6 +319,20 @@ mapping, storage safety, or explicit lifecycle rules. Implement executable
 project extensions as separate project plugins rather than modifying generated
 loaders.
 
+The generated `/wc` command is intentionally a compact dispatcher. It keeps the
+canonical command-to-tool catalog and universal safety rules in the always-loaded
+prompt, then calls `work_context_help` with one exact command selector to load
+only that operation's syntax and behavioral contract. If scoped help cannot
+match a selector, mutating operations fail closed instead of guessing. This
+keeps the slash-command prompt bounded while the loaded plugin remains the
+versioned source of detailed command semantics.
+
+Scoped help is a protocol-major contract: a compact dispatcher must be paired
+with a plugin that reports `matched`, the canonical selector, exact tool mapping,
+syntax, and operation guidance. Delivery doctor therefore rejects a compact
+command paired with a pre-scoped-help plugin instead of treating that combination
+as harmless minor drift.
+
 Useful commands:
 
 ```text

@@ -18,6 +18,7 @@ import { acknowledgeGitCommit, initializeGitCheckpoint } from "./git-acknowledge
 import { isCommitAncestor, repositoryState, rollbackCommitRef } from "./git-candidates.js";
 import { enqueueIntegrationNotice } from "./integration-notices.js";
 import { DependencyHandoffStore } from "./dependency-handoffs.js";
+import { commandHelp } from "./command-help.js";
 
 const actor = (options) => options.actor || "OpenCode";
 const directDependents = (stages, sourceStage) => stages.filter((item) => item.depends_on.includes(sourceStage)).map((item) => item.stage).sort();
@@ -1415,11 +1416,7 @@ export class WorkContext {
   }
 
   help(command = "") {
-    return this.result({
-      command,
-      syntax: "/wc [create|list|workspace list|workspace rename|workspace mode|workspace commit-mode|stage commit-mode|candidate create|candidate capture|candidate preview|candidate show|candidate list|candidate ready|candidate confirm-coverage|candidate commit|candidate discard|commit all|commit all confirm|delivery read|delivery explain|delivery doctor|delivery mark|profiles show|profiles setup|profiles reset|workspace finish|workspace reopen|resume|stage add|stage delegate|stage dependency add|stage dependency remove|stage dependency publish|stage dependency read|stage profiles|stage profiles refresh|stage reopen|stage restore|stage rename|stage update|stage update-prompt|stage update-result|stage execution read|stage execution replace|stage execution update|stage execution complete-current|stage force-close|stage archive|stage handoff|stage abandon|stage finish|link-issue|unlink-issue|session rename|knowledge list|knowledge add|knowledge update|knowledge supersede|help]",
-       note: "Workspace commit mode is manual or per_item; stages may override or clear to inherit it. Read the effective mode immediately before each direct commit or candidate fallback because this agent-policy preflight is not atomic Git enforcement. Per-item mode authorizes commits only for explicit coherent Current-item boundaries and does not make complete-current perform Git work. A committed integration candidate is a narrow substitute only after explicit revision-safe multi-stage coverage confirmation; relations alone remain traceability. Dependency delegation atomically creates a source stage and edge; explicit intermediate and final handoffs are bounded context only, while lifecycle states remain authoritative for satisfaction and no notice advances execution or lifecycle. Execution recommendations combine a vendor-neutral capability with light, standard, or deep depth; Planning agents infer missing values before stage creation, ordinary refresh updates missing/inferred classifications while preserving explicit assignments, and local depth mappings resolve only an advisory model label; profiles setup gathers mode and mappings through questions, off mode suppresses presentation and resolution, and no profile operation changes a model, agent, reviewer, or session; delivery context is workspace-level local operational state; exact Git range inspection runs only for explicit immutable hashes; stage execution state is a bounded stage-local operational checkpoint; associated startup sessions receive the shared-worktree candidate policy; stage finish requires an explicit user lifecycle request unless Planning contains AUTO_STAGE_FINISH: allowed; recovery operations preserve lifecycle history.",
-    }, []);
+    return this.result(commandHelp(command), []);
   }
 
   result(data, changed, next = null) {
