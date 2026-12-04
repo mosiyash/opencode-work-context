@@ -72,6 +72,8 @@ test("checked-in slash command matches the packaged source", () => {
   assert.match(command, new RegExp(WORK_CONTEXT_PROTOCOL_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.ok(command.length < 12000, `slash command must remain compact, received ${command.length} bytes`);
   assert.match(command, /call `work_context_help` with the\ncanonical command selector/);
+  assert.match(command, /Materially broad, decomposable scope may be a genuine unresolved decision/);
+  assert.match(command, /Sequential stage creation is not batch-atomic/);
   assert.doesNotMatch(command, /candidate publication revalidates confirmed coverage/);
   const mappings = [...command.matchAll(/^- `([^`]+)`(?: \([^)]*\))? -> `([^`]+)`$/gm)]
     .map((match) => ({ selector: match[1], tool: match[2] }));

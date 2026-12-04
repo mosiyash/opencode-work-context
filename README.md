@@ -172,6 +172,50 @@ Resume a stage with:
 /wc resume 000001 02
 ```
 
+### Narrow an Overly Broad Stage Safely
+
+`start_work` normally means the agent continues without a generic confirmation.
+One exception is a genuine unresolved scope decision: the saved prompt or a new
+request contains several materially independent user outcomes, some can be
+deferred without making the primary outcome useless, and choosing full versus
+minimal scope materially changes the product or architecture contract or makes
+an honest Current item impossible.
+
+This is a semantic judgment, not a count of files, tables, entities, or prompt
+bullets. A migration, persistence, backend logic, UI, authorization, audit,
+tests, and documentation may all form one coherent vertical slice. The agent
+must also continue immediately when the prompt or execution decisions already
+record the complete scope as intentional and coherent.
+
+For genuinely decomposable scope, the agent first summarizes the actual workload
+in three to seven outcome-oriented blocks, proposes one concrete minimal vertical
+slice, and asks one focused question: implement the full scope, or accept the
+minimal slice and preserve the rest as planned stages. The agent does not
+estimate time, discard requirements, or simplify automatically.
+
+If the user confirms the full scope, the agent records that decision in the
+stage execution ledger, creates an ordered Current/Queued checklist, and does not
+repeat the question without a material scope change. If the user selects the
+minimal slice, the agent preserves the original stage prompt and records the
+accepted current outcome and non-goals in execution `scope` and `decisions`.
+Only outcomes the user confirms are still needed but deferred become planned
+stages. Rejected work and speculative ideas do not become backlog.
+
+The agent creates those follow-up stages autonomously, so they remain `planned`
+and do not capture or switch the current native OpenCode session. Each stage
+represents a coherent future outcome rather than one entity by default.
+Dependencies are added only for genuine sequencing between working stages;
+Planning stage 01 is never a prerequisite. External tracker issues are optional
+separate actions and require explicit user agreement.
+
+Multiple `stage add` calls are individually transactional but not one batch
+transaction. If a later creation fails, earlier stages remain. The agent must
+report exactly what was created and what is missing, safely retry only missing
+operations or record a blocker, and must not begin the narrowed implementation
+until all confirmed deferred work is persisted or the user explicitly permits
+proceeding without it. This focused decision flow is not a new approval token or
+mandatory ceremony for every non-trivial stage.
+
 ### Capability Recommendations
 
 An execution recommendation combines a portable capability (`routine`,

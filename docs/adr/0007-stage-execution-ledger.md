@@ -77,6 +77,21 @@ Queued labels compact. Updates are expected after meaningful scope changes, impo
 decisions, substantial work units, blocker discovery, verification changes, and
 before handoff, not after trivial edits.
 
+The ledger also records an explicitly accepted narrowing without rewriting the
+original stage prompt. The accepted current outcome and non-goals belong in
+`scope` and `decisions`; a confirmed full-scope choice belongs in `decisions`.
+Confirmed outcomes that remain necessary but are deferred are represented as
+separate planned stages, not free-form follow-up text. Rejected or speculative
+work is not converted into stages.
+
+Scope narrowing is an agent-level semantic decision flow rather than a storage
+heuristic or lifecycle gate. Cross-layer work may remain one coherent vertical
+slice. When several independently deliverable outcomes make full versus minimal
+scope a material product or architecture decision, the agent asks one focused
+question before application-code changes. Sequential stage creation is not
+batch-atomic; partial persistence must be reported and completed or explicitly
+waived before implementation starts.
+
 The first Remaining item is Current and later Remaining items are Queued. Resume
 names both categories explicitly. Agents work only on Current by default and do
 not combine Queued items into the same change set unless the user explicitly

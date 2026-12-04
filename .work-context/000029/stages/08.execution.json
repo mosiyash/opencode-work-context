@@ -1,0 +1,91 @@
+{
+  "schema": 3,
+  "workspace": "000029",
+  "stage": "08",
+  "revision": 3,
+  "created_at": "2026-12-04T16:46:56.882Z",
+  "updated_at": "2026-12-04T16:54:45.146Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "f6588873-4142-46db-a62b-3ca2daa50015",
+        "text": "Add a general semantic agent contract for safely narrowing materially broad, decomposable stages while preserving confirmed deferred work as planned stages."
+      },
+      {
+        "id": "10db5d2c-95e5-41a4-8c93-b87ecec5e2cc",
+        "text": "Preserve existing resume, session-affinity, lifecycle, dependency, and tracker boundaries; prefer existing Work Context operations over a new subsystem."
+      },
+      {
+        "id": "125386d1-7c7b-405c-8d7e-05b65789ae3b",
+        "text": "Update authoritative sources, regenerate package-managed projections through the supported workflow, and add durable contract-focused tests."
+      }
+    ],
+    "completed": [],
+    "remaining": [
+      {
+        "id": "911288b0-c053-4370-8c21-76f8109fe8a2",
+        "text": "Research the authoritative resume, command/help, execution, stage creation, dependency, and generation paths; formulate the contract delta; then implement the minimal guidance, documentation, generated outputs, and durable tests.",
+        "details": "Do not inspect or modify application code until this ledger exists. Keep semantic classification agent-driven, avoid keyword heuristics and new confirmation tokens, and use existing tools unless a concrete integrity gap proves otherwise."
+      },
+      {
+        "id": "cc014168-f7d3-4e9b-bd4e-d77f6bb11be6",
+        "text": "Run independent regression review and the required focused/full verification, fix any findings, and record evidence plus the atomic stage-split assessment.",
+        "details": "Verify language, generated projection consistency, protocol/help contract, resume behavior, stage planning/session affinity, dependencies, and partial-failure guidance as applicable."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "446fa46e-298b-4b7b-ab65-1fc7761cc37e",
+        "text": "Confirmed deferred outcomes must be persisted as planned stages before implementation of a narrowed current slice; rejected or speculative work must not become backlog."
+      },
+      {
+        "id": "2e979ac1-d95e-4175-857e-16811a9dddc7",
+        "text": "A broad-scope check is a focused unresolved-decision flow, not a generic approval gate, static heuristic, or automatic simplification."
+      },
+      {
+        "id": "f5ddc484-107e-4cc2-8218-2e39ac721a47",
+        "text": "Do not add an atomic stage-split operation unless research demonstrates a current correctness requirement that existing operations cannot satisfy."
+      },
+      {
+        "id": "3a0e3109-7a84-480b-abb7-b696e9fd7c78",
+        "text": "The authoritative resume instruction and next_action are built in src/core.js; scoped command contracts live in src/command-help.js; commands/wc.md is the packaged command source and .opencode/commands/wc.md must be regenerated with sync-command."
+      },
+      {
+        "id": "ec3b2372-7b20-43a8-968a-4bfac6431a09",
+        "text": "Keep next_action selection unchanged: materially broad scope is a semantic unresolved decision handled inside start_work or ask_questions guidance, not a statically classified state or RESUME_CONFIRMATION directive."
+      },
+      {
+        "id": "53b39e1b-fea9-4011-980d-b28f154bb680",
+        "text": "Represent accepted narrowing with execution scope and decisions, including current outcome and non-goals; preserve the original saved prompt and create confirmed deferred outcomes as separate planned stages."
+      },
+      {
+        "id": "d673361b-c8f9-4f7b-a39b-4ae51d64ff32",
+        "text": "Existing add-stage calls are individually transactional but not batch-atomic. The safe contract is to report partial success, retry missing stages or block, and not begin implementation without persistence or explicit user permission; no atomic stage-split operation is required now."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "cda6f4d1-3fd0-48dd-8e72-7233d4e3b39a",
+        "text": "Focused core contract tests passed: node --test test/core.test.js (61/61)."
+      },
+      {
+        "id": "175a47a0-e80b-4d58-a28d-127142711a63",
+        "text": "Installer and generated-command tests passed: node --test test/installer.test.js (13/13)."
+      },
+      {
+        "id": "a7fec210-22ff-494b-bab5-1000be7294ea",
+        "text": "OpenCode plugin integration tests passed: node --test test/integration/plugins.test.js (31/31)."
+      },
+      {
+        "id": "8ba9a9dc-79f7-43a3-b16f-abdc67b8a02f",
+        "text": "Repository language check passed: npm run check:language."
+      },
+      {
+        "id": "0bb8124b-c7f5-498d-b63a-038cf41d6294",
+        "text": "Whitespace and generated-source checks passed: git diff --check; commands/wc.md matches .opencode/commands/wc.md and the protocol marker."
+      }
+    ]
+  }
+}

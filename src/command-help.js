@@ -36,6 +36,8 @@ const TOPICS = Object.freeze({
   ]),
   stage_creation: Object.freeze([
     "For an explicit user-issued /wc stage add operation, pass enterCurrentSession: true. It enters the new stage only when the native OpenCode session has no historical affinity. Autonomous agent stage creation must omit this flag and remain planned and session-neutral. Infer missing execution capability and depth from complete context and pass classification inferred.",
+    "When a user selects a narrower current slice, create stages only for confirmed deferred outcomes, grouping each coherent future outcome rather than mechanically splitting entities. Rejected and speculative work must not become stages.",
+    "Several autonomous stage-add calls are sequential, not batch-atomic. On partial failure, report created and missing stages, retry only missing operations or block, and do not begin the narrowed implementation until confirmed deferred work is persisted or the user explicitly permits otherwise.",
     "Stage delegate requires the active delegating working-stage session and atomically creates the delegated stage plus the dependency edge; failure leaves neither partial state.",
     "Planning stage 01 is a coordination surface and must never be used as a dependency gate.",
   ]),
@@ -51,12 +53,16 @@ const TOPICS = Object.freeze({
   execution: Object.freeze([
     "Read execution state first and pass its revision as expectedRevision. Missing legacy state has revision 0; stale mutations return EXECUTION_REVISION_CONFLICT without changing newer state.",
     "Execution state uses stable item IDs, with Current as the first remaining item and Queued as the ordered remainder. Work only on Current unless the user explicitly requests batching.",
+    "Record a confirmed full-scope choice or accepted narrowed outcome in decisions. For narrowing, retain the original prompt and use scope plus decisions for the current outcome and non-goals before creating confirmed deferred stages.",
     "After meaningful Current completion, read the latest revision and call complete-current. It moves only Current to Completed and never commits Git work or finishes the stage.",
   ]),
   resume: Object.freeze([
     "Resume never rebinds a native OpenCode session. The earliest stage affinity is permanent; a different stage requires a separate OpenCode session, and repeated resume of the active association returns ACTIVE_SESSION_EXISTS.",
     "Present the returned human-oriented stage title, plain-language goal, useful previous progress, and immediate next action without exposing raw IDs, ordinals, ok flags, or absent error codes.",
-    "Start work immediately when next_action is start_work. If it is ask_questions, do not inspect application code; ask focused questions. Await confirmation only for an exact standalone RESUME_CONFIRMATION: required line.",
+    "Start work immediately when next_action is start_work unless a genuine unresolved decision blocks an honest Current item. If it is ask_questions, do not inspect application code; ask focused questions. Await confirmation only for an exact standalone RESUME_CONFIRMATION: required line.",
+    "Materially broad and decomposable scope can be such an unresolved decision: several independently deliverable outcomes, deferrable work, and a full-versus-minimal choice that changes product or architecture scope. A cross-layer coherent vertical slice is not broad merely because it includes migration, backend, UI, authorization, audit, tests, or documentation; never use counts or keywords as a classifier.",
+    "For unresolved broad scope, declare 3-7 outcome blocks in the user's language, propose one minimal vertical slice, and ask one focused full-or-minimal question before application-code changes. Never simplify automatically or repeat the question after a recorded full-scope decision unless scope materially changes.",
+    "After a minimal choice, persist accepted scope and non-goals in execution state and save every confirmed deferred outcome as a planned session-neutral stage before implementation. Do not persist rejected or speculative work; partial persistence is a blocker unless safely retried or explicitly waived by the user.",
     "Treat workspace knowledge, dependency context, delegation contracts, execution state, pending candidates, and workflow policy as established bounded context.",
   ]),
   lifecycle: Object.freeze([

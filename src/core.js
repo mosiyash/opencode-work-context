@@ -142,6 +142,16 @@ const resumePresentationInstruction = ({ confirmationRequired }) => `Before doin
 - Mention previous progress only when presentation.previous_result or presentation.previous_session_summary contains useful information.
 - State the immediate next action in one sentence.
 ${confirmationRequired ? "- Ask for the explicitly required confirmation and wait before inspecting or changing application code." : "- Then continue with the work immediately. Do not ask for generic confirmation; ask a focused question only when an unresolved decision genuinely blocks progress."}`;
+const scopeDecisionInstruction = `
+
+Scope decision policy:
+- Continue immediately for a coherent vertical slice. Migration, persistence, backend or use-case logic, UI, authorization, audit, tests, and documentation may all be necessary parts of one outcome; their presence or number alone does not make a stage too broad.
+- Treat scope as an unresolved decision only when the complete context contains several materially independent user outcomes, some can be deferred without making the primary outcome useless, and choosing full versus minimal scope materially changes the product or architecture contract or prevents an honest Current item. Do not use keyword, file, entity, table, or bullet counts. Do not ask again when the prompt or a recorded execution decision already confirms the full scope as intentional and coherent, unless the scope materially changes.
+- Before application-code changes for unresolved scope, use the user's language to group the actual workload into 3-7 outcome-oriented blocks, propose one concrete minimal vertical slice without discarding requirements, and ask one focused question: implement the full scope, or accept the minimal slice and preserve the rest as planned stages. This is not a generic approval gate and never authorizes automatic simplification.
+- If full scope is confirmed, record that decision in the current stage execution decisions, create an ordered Current/Queued checklist, and proceed without repeating the scope question absent a material change.
+- If the minimal slice is selected, clarify only genuinely ambiguous boundaries. Preserve the original saved prompt; record the accepted current outcome and non-goals in execution scope and decisions. Separate confirmed deferred outcomes from rejected or speculative ideas. Before implementation, create one or more coherent confirmed deferred outcomes with work_context_add_stage as autonomous planned, session-neutral stages; omit enterCurrentSession. Never create stages for rejected or merely speculative work, and never turn unconfirmed ideas into backlog.
+- Add dependencies only for real sequencing requirements between working stages; dependency edges point from dependent to dependency, and Planning stage 01 is never a dependency. Report the created backlog before implementation. External tracker issues are optional separate actions that require explicit user agreement.
+- Stage creation calls are individually transactional, not batch-atomic. If persistence partially fails, report exactly what was and was not created, safely retry only missing operations or record a concrete blocker, and do not claim the backlog is saved or start implementation until all confirmed deferred work is persisted or the user explicitly permits proceeding without it.`;
 const executionInstruction = (record) => {
   if (!record) return "";
   const execution = executionReadModel(record);
@@ -408,7 +418,7 @@ export class WorkContext {
              lifecycle: { automatic_finish_allowed: false },
           },
           next_action: "start_work",
-           instruction: `${planningPrompt}${startupWorkflowInstruction(workflowPolicy)}${deliveryPlanningInstruction}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
+           instruction: `${planningPrompt}${scopeDecisionInstruction}${startupWorkflowInstruction(workflowPolicy)}${deliveryPlanningInstruction}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
         },
       }, [workspace, "01"]);
     });
@@ -696,8 +706,8 @@ export class WorkContext {
           },
            next_action: checklistRequired && !executionCurrent ? "initialize_execution" : hasPrompt ? confirmationRequired ? "await_confirmation" : "start_work" : "ask_questions",
            instruction: `${hasPrompt
-              ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${stage === "01" ? deliveryPlanningInstruction : ""}`
-              : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.`}${commitModeInstruction(commitMode)}${checklistRequired ? mandatoryChecklistInstruction(execution) : ""}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
+              ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${scopeDecisionInstruction}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${stage === "01" ? deliveryPlanningInstruction : ""}`
+              : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.${scopeDecisionInstruction}`}${commitModeInstruction(commitMode)}${checklistRequired ? mandatoryChecklistInstruction(execution) : ""}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
         },
       }, [workspace, stage]);
     });

@@ -3,7 +3,7 @@ description: Explicit work-context lifecycle commands backed by structured tools
 subtask: false
 ---
 
-<!-- opencode-work-context-protocol: {"schema":1,"major":2,"minor":0,"descriptor_hash":"sha256:544d6ab416cf8594cc21cb0ca9fd98805678c64ad9ed85322e37ae98c8dd6327"} -->
+<!-- opencode-work-context-protocol: {"schema":1,"major":2,"minor":1,"descriptor_hash":"sha256:863f74a8a8a649d19afe39e557259eace1d276d71ce97cef5dd39e6b1438599d"} -->
 
 Interpret `/wc $ARGUMENTS` as an explicit work-context operation. Use only the exact
 `work_context_*` custom tool mapped below with structured arguments. Never edit
@@ -21,6 +21,15 @@ the exact selector as `command` (for example, `stage restore`).
 For mutating operations other than `resume`, report the structured result and
 stable error code. For `resume`, follow its human-oriented presentation contract.
 Never infer confirmation tokens or lifecycle requests.
+
+Materially broad, decomposable scope may be a genuine unresolved decision even
+when resume returns `start_work`; the scoped resume guidance defines the focused
+full-or-minimal choice and persistence flow. This is semantic guidance, not a
+keyword heuristic or generic approval gate. A coherent cross-layer vertical
+slice continues immediately. Confirmed deferred outcomes must become autonomous
+planned stages before narrowed implementation; rejected or speculative work must
+not become backlog. Sequential stage creation is not batch-atomic, so report and
+resolve partial persistence instead of claiming success.
 
 For an explicit user-issued `create` or `stage add` command, pass
 `enterCurrentSession: true` to the mapped tool. This flag represents the user's

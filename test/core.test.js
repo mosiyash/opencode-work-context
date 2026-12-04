@@ -284,6 +284,82 @@ test("resume returns the saved prompt and a continuation summary", () => {
   }
 });
 
+test("resume guidance treats broad decomposable scope as a focused decision without changing start_work semantics", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Scope decision workspace", { workspace: "999958", sessionId: "planning" });
+    context.handoff("999958", "01", "planning");
+    context.addStage("999958", "Coherent vertical slice", {
+      prompt: "Add the migration, persistence, use case, authorization, audit, UI, tests, and documentation for one account-scoped person-card outcome.",
+    });
+    context.addStage("999958", "Decomposable product scope", {
+      prompt: "Deliver a person card, self-service profile, confirmed user-person linking, sensitive-change approval, property rights, billing accounts, and transport workflows.",
+    });
+
+    const coherent = context.startSession("999958", "02", { sessionId: "coherent" });
+    const broad = context.startSession("999958", "03", { sessionId: "broad" });
+
+    assert.equal(coherent.data.resume.next_action, "start_work");
+    assert.match(coherent.data.resume.instruction, /may all be necessary parts of one outcome/);
+    assert.match(coherent.data.resume.instruction, /does not make a stage too broad/);
+    assert.equal(broad.data.resume.next_action, "start_work");
+    assert.match(broad.data.resume.instruction, /several materially independent user outcomes/);
+    assert.match(broad.data.resume.instruction, /group the actual workload into 3-7 outcome-oriented blocks/);
+    assert.match(broad.data.resume.instruction, /implement the full scope, or accept the minimal slice/);
+    assert.match(broad.data.resume.instruction, /not a generic approval gate/);
+    assert.match(broad.data.resume.instruction, /never authorizes automatic simplification/);
+    assert.match(broad.data.resume.instruction, /Do not ask again.*recorded execution decision/s);
+  } finally { removeRoot(root); }
+});
+
+test("scope narrowing contract uses execution decisions and planned stages while exposing partial persistence", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Narrowed scope workspace", { workspace: "999957", sessionId: "planning" });
+    context.handoff("999957", "01", "planning");
+    context.addStage("999957", "Broad implementation", { prompt: "Deliver the complete account administration product." });
+    const resumed = context.startSession("999957", "02", { sessionId: "implementation" });
+    context.replaceStageExecution("999957", "02", "implementation", 0, {
+      scope: ["Current outcome: create and edit an account-scoped person card"],
+      remaining: ["Implement the accepted person-card slice"],
+      decisions: [
+        "The user selected the minimal slice.",
+        "Non-goals: self-service profiles and user-person linking.",
+      ],
+    });
+
+    const deferred = context.addStage("999957", "Profile and self-service", {
+      prompt: "Implement the confirmed deferred profile and self-service outcome.",
+    });
+    assert.equal(deferred.data.status, "planned");
+    assert.equal(deferred.data.session_started, false);
+    assert.throws(
+      () => context.addStage("999957", "Invalid deferred dependency", { dependsOn: ["01"] }),
+      (error) => error.code === ERROR_CODES.PLANNING_DEPENDENCY_FORBIDDEN,
+    );
+
+    const stages = context.listStages("999957").data.stages;
+    assert.deepEqual(stages.map((stage) => stage.title), ["Planning", "Broad implementation", "Profile and self-service"]);
+    assert.equal(stages[2].status, "planned");
+    assert.deepEqual(stages[2].depends_on, []);
+    assert.equal(context.sessionById("implementation").stage, "02");
+    assert.match(resumed.data.resume.instruction, /Never create stages for rejected or merely speculative work/);
+    assert.match(resumed.data.resume.instruction, /individually transactional, not batch-atomic/);
+    assert.match(resumed.data.resume.instruction, /do not claim the backlog is saved or start implementation/);
+
+    const executionHelp = context.help("stage execution update").data.note;
+    const stageHelp = context.help("stage add").data.note;
+    const resumeHelp = context.help("resume").data.note;
+    assert.match(executionHelp, /accepted narrowed outcome/);
+    assert.match(stageHelp, /Rejected and speculative work must not become stages/);
+    assert.match(stageHelp, /partial failure/);
+    assert.match(resumeHelp, /cross-layer coherent vertical slice/);
+    assert.match(resumeHelp, /planned session-neutral stage/);
+  } finally { removeRoot(root); }
+});
+
 test("per-item resume policy authorizes bounded commits without changing ledger completion", () => {
   const root = makeRoot();
   try {
