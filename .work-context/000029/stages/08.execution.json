@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "08",
-  "revision": 5,
+  "revision": 7,
   "created_at": "2026-12-04T16:46:56.882Z",
-  "updated_at": "2026-12-04T17:03:16.337Z",
+  "updated_at": "2026-12-04T17:19:45.230Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -26,13 +26,18 @@
         "id": "911288b0-c053-4370-8c21-76f8109fe8a2",
         "text": "Research the authoritative resume, command/help, execution, stage creation, dependency, and generation paths; formulate the contract delta; then implement the minimal guidance, documentation, generated outputs, and durable tests.",
         "details": "Do not inspect or modify application code until this ledger exists. Keep semantic classification agent-driven, avoid keyword heuristics and new confirmation tokens, and use existing tools unless a concrete integrity gap proves otherwise."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "cc014168-f7d3-4e9b-bd4e-d77f6bb11be6",
         "text": "Run independent regression review and the required focused/full verification, fix any findings, and record evidence plus the atomic stage-split assessment.",
         "details": "Verify language, generated projection consistency, protocol/help contract, resume behavior, stage planning/session affinity, dependencies, and partial-failure guidance as applicable."
+      }
+    ],
+    "remaining": [
+      {
+        "id": "18cd15e4-72a9-4b05-a0b3-c9ee22814601",
+        "text": "Prepare and publish the next patch release for the completed scope-narrowing contract, then verify GitHub Actions and the npm registry.",
+        "details": "Inspect repository status and release workflow; include only intended tracked changes; run the repository release checks; bump the patch version with npm version; push main and the matching immutable tag; monitor the trusted-publishing workflow; verify the exact npm version and latest dist-tag; report exact upgrade commands for pinned and managed installations, including per-project activate because the /wc contract changed."
       }
     ],
     "decisions": [
