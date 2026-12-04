@@ -235,7 +235,7 @@ test("startup create tool associates the planning session and returns its policy
   const fixture = createFixture();
   try {
     const executeContext = { directory: fixture.root, worktree: fixture.root, sessionID: "oc-startup-create", metadata: async () => {} };
-    const created = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Created startup", mode: "startup" }, executeContext)).output);
+    const created = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Created startup", mode: "startup", enterCurrentSession: true }, executeContext)).output);
 
     assert.equal(created.data.mode, "startup");
     assert.equal(created.data.resume.context.workflow_policy.mode, "startup");
@@ -488,8 +488,8 @@ test("create tool does not switch from an existing workspace", async () => {
       metadata: async () => {},
     };
 
-    const first = JSON.parse((await tools.work_context_create_workspace.execute({ title: "First" }, executeContext)).output);
-    const second = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Second" }, executeContext)).output);
+    const first = JSON.parse((await tools.work_context_create_workspace.execute({ title: "First", enterCurrentSession: true }, executeContext)).output);
+    const second = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Second", enterCurrentSession: true }, executeContext)).output);
 
     assert.equal(first.ok, true);
     assert.equal(second.ok, true);
@@ -501,7 +501,7 @@ test("create tool does not switch from an existing workspace", async () => {
     assert.equal(fixture.context.sessionByOpenCodeId("oc-shared", second.data.workspace), null);
 
     fixture.context.handoff(first.data.workspace, "01", first.data.session_id);
-    const third = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Third" }, executeContext)).output);
+    const third = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Third", enterCurrentSession: true }, executeContext)).output);
     assert.equal(third.ok, true);
     assert.equal(third.data.session_id, null);
     assert.equal(fixture.context.listStages(third.data.workspace).data.sessions.length, 0);
@@ -510,6 +510,19 @@ test("create tool does not switch from an existing workspace", async () => {
   } finally {
     fixture.cleanup();
   }
+});
+
+test("autonomous create tool calls remain session-neutral", async () => {
+  const fixture = createFixture();
+  try {
+    const executeContext = { directory: fixture.root, worktree: fixture.root, sessionID: "oc-agent", metadata: async () => {} };
+    const created = JSON.parse((await tools.work_context_create_workspace.execute({ title: "Agent workspace" }, executeContext)).output);
+
+    assert.equal(created.ok, true);
+    assert.equal(created.data.started, false);
+    assert.equal(created.data.session_id, null);
+    assert.equal(fixture.context.sessionAffinityByOpenCodeId("oc-agent"), null);
+  } finally { fixture.cleanup(); }
 });
 
 test("create tool preserves legacy direct-ID affinity without rebinding", async () => {
@@ -620,6 +633,30 @@ test("stage add from an unassociated session stays planned until explicit resume
   } finally {
     fixture.cleanup();
   }
+});
+
+test("explicit user stage add enters the new stage from an unassociated native session", async () => {
+  const fixture = createFixture();
+  try {
+    const { context } = fixture;
+    context.createWorkspace("Explicit entry workspace", { workspace: "999919", sessionId: "planning" });
+    context.handoff("999919", "01", "planning");
+    const executeContext = { directory: fixture.root, worktree: fixture.root, sessionID: "oc-new", metadata: async () => {} };
+
+    const result = JSON.parse((await tools.work_context_add_stage.execute({
+      workspace: "999919",
+      title: "Entered stage",
+      prompt: "Implement and verify.",
+      enterCurrentSession: true,
+    }, executeContext)).output);
+
+    assert.equal(result.ok, true);
+    assert.equal(result.data.created, true);
+    assert.equal(result.data.session_started, true);
+    assert.equal(result.data.resume_required, false);
+    assert.equal(result.data.resume.next_action, "start_work");
+    assert.equal(context.sessionByOpenCodeId("oc-new", "999919", "02").state, "active");
+  } finally { fixture.cleanup(); }
 });
 
 test("stage finish reports downstream plans without switching the OpenCode session", async () => {

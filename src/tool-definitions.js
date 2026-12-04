@@ -84,9 +84,26 @@ const activeSessionFromContext = (ctx, workspace, stage) => {
   return direct?.workspace === workspace && direct.stage === stage && direct.state === "active" ? direct : null;
 };
 const sessionFor = (ctx, oc, workspace, stage) => activeSessionFromContext(ctx, workspace, stage)?.session_id || oc.sessionID;
-const addStageFromTool = (ctx, args) => {
+const addStageFromTool = (ctx, args, oc) => {
   const workspace = workspaceFromSession(ctx, args.workspace);
-  return ctx.addStage(workspace, args.title, { goal: args.goal, prompt: args.prompt, dependsOn: args.dependsOn, executionProfile: args.executionProfile, executionDepth: args.executionDepth, classification: args.classification, reviewProfile: args.reviewProfile });
+  const created = ctx.addStage(workspace, args.title, { goal: args.goal, prompt: args.prompt, dependsOn: args.dependsOn, executionProfile: args.executionProfile, executionDepth: args.executionDepth, classification: args.classification, reviewProfile: args.reviewProfile });
+  if (!args.enterCurrentSession) return created;
+  if (ctx.sessionAffinityByOpenCodeId(oc.sessionID)) return {
+    ...created,
+    data: { ...created.data, next_action: "start_new_opencode_session_and_resume" },
+  };
+  const started = ctx.startSession(workspace, created.data.stage, { sessionId: randomUUID(), opencodeSessionId: oc.sessionID });
+  return {
+    ...started,
+    data: {
+      ...started.data,
+      created: true,
+      status: "in_progress",
+      session_started: true,
+      resume_required: false,
+    },
+    changed: [...new Set([...(created.changed || []), ...(started.changed || [])])],
+  };
 };
 export const work_context_list_workspaces = tool({ description: "List work-context workspaces.", args: {}, execute: run((ctx) => ctx.listWorkspaces()) });
 export const work_context_workspace_list = tool({ description: "List a workspace with stage descriptions and sessions.", args: { workspace: tool.schema.string() }, execute: run((ctx, a) => ctx.listStages(a.workspace)) });
@@ -118,9 +135,10 @@ export const work_context_doctor_delivery = createDoctorDeliveryTool();
 export const work_context_mark_delivery = tool({ description: "Record a confirmed environment delivery checkpoint without executing deployment. Requires DELIVERY_CONFIRMED.", args: { workspace: tool.schema.string(), environment: tool.schema.string(), commit: tool.schema.string(), confirmation: tool.schema.string() }, execute: run((ctx, a) => ctx.markDelivery(a.workspace, a.environment, a.commit, a.confirmation)) });
 export const work_context_workspace_finish = tool({ description: "Finish a workspace after all stages are completed.", args: { workspace: tool.schema.string() }, execute: run((ctx, a) => ctx.finishWorkspace(a.workspace)) });
 export const work_context_reopen_workspace = tool({ description: "Reopen a completed workspace with a required reason and durable history.", args: { workspace: tool.schema.string(), reason: tool.schema.string() }, execute: run((ctx, a) => ctx.reopenWorkspace(a.workspace, a.reason)) });
-export const work_context_create_workspace = tool({ description: "Create a workspace; enter its planning stage only when the native OpenCode session has no active or historical work-context stage affinity.", args: { title: tool.schema.string(), mode: tool.schema.enum(["standard", "startup"]).optional() }, execute: run((ctx, a, oc) => {
+export const work_context_create_workspace = tool({ description: "Create a workspace. Pass enterCurrentSession only for an explicit user-issued /wc create operation; autonomous agent creation remains session-neutral.", args: { title: tool.schema.string(), mode: tool.schema.enum(["standard", "startup"]).optional(), enterCurrentSession: tool.schema.boolean().optional() }, execute: run((ctx, a, oc) => {
   const currentSession = ctx.sessionAffinityByOpenCodeId(oc.sessionID);
-  return ctx.createWorkspace(a.title, { mode: a.mode, ...(currentSession ? { startSession: false } : { sessionId: randomUUID(), opencodeSessionId: oc.sessionID }) });
+  const enterCurrentSession = a.enterCurrentSession === true && !currentSession;
+  return ctx.createWorkspace(a.title, { mode: a.mode, ...(enterCurrentSession ? { sessionId: randomUUID(), opencodeSessionId: oc.sessionID } : { startSession: false }) });
 }) });
 export const work_context_start_session = tool({ description: "Start a new active session for the stage permanently associated with this OpenCode session and return its human-oriented presentation, prompt, active workspace knowledge, and startup policy when applicable. A different stage requires a separate OpenCode session.", args: { ...common, summary: tool.schema.string().optional() }, execute: run((ctx, a, oc) => ctx.startSession(a.workspace, a.stage, { sessionId: randomUUID(), opencodeSessionId: oc.sessionID, summary: a.summary, takeover: true })) });
 export const work_context_acknowledge_commit = tool({ description: "Acknowledge a user-created current-HEAD commit for the active session using a short or full commit hash. This is a deterministic light control-plane operation and does not infer ownership.", args: { sha: tool.schema.string() }, execute: run((ctx, a) => {
@@ -129,7 +147,7 @@ export const work_context_acknowledge_commit = tool({ description: "Acknowledge 
   if (!session) fail(ERROR_CODES.STAGE_CONTEXT_REQUIRED, "An active work-context stage is required to acknowledge a commit");
   return ctx.acknowledgeCommit(session.workspace, session.stage, session.session_id, a.sha);
 }) });
-export const work_context_add_stage = tool({ description: "Add a planned stage without starting or changing a stage session. When the user did not specify execution capability and depth, infer both from the prompt and pass classification: inferred. Explicit user choices use classification: explicit.", args: { workspace: tool.schema.string().optional(), title: tool.schema.string(), goal: tool.schema.string().optional(), prompt: tool.schema.string().optional(), dependsOn: tool.schema.array(tool.schema.string()).optional(), executionProfile: capabilityProfile.optional(), executionDepth: capabilityDepth.optional(), classification: tool.schema.enum(["inferred", "explicit"]).optional(), reviewProfile: capabilityProfile.optional() }, execute: run(addStageFromTool) });
+export const work_context_add_stage = tool({ description: "Add a stage. Pass enterCurrentSession only for an explicit user-issued /wc stage add operation; autonomous agent creation remains planned and session-neutral. When the user did not specify execution capability and depth, infer both from the prompt and pass classification: inferred. Explicit user choices use classification: explicit.", args: { workspace: tool.schema.string().optional(), title: tool.schema.string(), goal: tool.schema.string().optional(), prompt: tool.schema.string().optional(), dependsOn: tool.schema.array(tool.schema.string()).optional(), executionProfile: capabilityProfile.optional(), executionDepth: capabilityDepth.optional(), classification: tool.schema.enum(["inferred", "explicit"]).optional(), reviewProfile: capabilityProfile.optional(), enterCurrentSession: tool.schema.boolean().optional() }, execute: run(addStageFromTool) });
 export const work_context_delegate_stage = tool({ description: "Atomically create a delegated working stage and add it as a dependency of the active delegating stage.", args: { ...contextualStage, title: tool.schema.string(), requestedOutcome: tool.schema.string(), goal: tool.schema.string().optional(), prompt: tool.schema.string().optional(), dependsOn: tool.schema.array(tool.schema.string()).optional(), executionProfile: capabilityProfile.optional(), executionDepth: capabilityDepth.optional(), classification: tool.schema.enum(["inferred", "explicit"]).optional(), reviewProfile: capabilityProfile.optional() }, execute: run((ctx, a, oc) => { const workspace = workspaceFromSession(ctx, a.workspace); const stage = stageFromSession(ctx, workspace, a.stage); return ctx.delegateStage(workspace, stage, sessionFor(ctx, oc, workspace, stage), a.title, a.requestedOutcome, a); }) });
 export const work_context_add_stage_dependency = tool({ description: "Add one explicit cycle-safe dependency edge to an actionable dependent stage.", args: { ...contextualStage, dependency: tool.schema.string() }, execute: run((ctx, a) => { const workspace = workspaceFromSession(ctx, a.workspace); return ctx.addStageDependency(workspace, stageFromSession(ctx, workspace, a.stage), a.dependency); }) });
 export const work_context_remove_stage_dependency = tool({ description: "Remove one explicit dependency edge while retaining historical handoffs.", args: { ...contextualStage, dependency: tool.schema.string() }, execute: run((ctx, a) => { const workspace = workspaceFromSession(ctx, a.workspace); return ctx.removeStageDependency(workspace, stageFromSession(ctx, workspace, a.stage), a.dependency); }) });

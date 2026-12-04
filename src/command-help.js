@@ -7,7 +7,7 @@ const COMMON_GUIDANCE = Object.freeze([
 const TOPICS = Object.freeze({
   basic: Object.freeze([
     "Workspace list output includes workspace status and workflow mode, followed by every stage as: stage - status - title - description.",
-    "Creating a workspace starts Planning only when the native OpenCode session has no active or historical work-context stage affinity.",
+    "For an explicit user-issued /wc create operation, pass enterCurrentSession: true. It starts Planning only when the native OpenCode session has no active or historical work-context stage affinity. Autonomous agent creation must omit this flag and remain session-neutral.",
   ]),
   commit_mode: Object.freeze([
     "Workspace commit mode is manual or per_item; a stage override may be cleared to inherit the workspace value.",
@@ -35,7 +35,7 @@ const TOPICS = Object.freeze({
     "Profiles setup asks interactively for scope, mode, and depth mappings, applies mode and mappings separately, then offers to refresh unfinished stages. Profiles reset asks for scope and requires the exact RESET_PROFILES confirmation token before removing mappings.",
   ]),
   stage_creation: Object.freeze([
-    "Stage add creates only a planned stage and never starts or rebinds a session. Infer missing execution capability and depth from complete context and pass classification inferred.",
+    "For an explicit user-issued /wc stage add operation, pass enterCurrentSession: true. It enters the new stage only when the native OpenCode session has no historical affinity. Autonomous agent stage creation must omit this flag and remain planned and session-neutral. Infer missing execution capability and depth from complete context and pass classification inferred.",
     "Stage delegate requires the active delegating working-stage session and atomically creates the delegated stage plus the dependency edge; failure leaves neither partial state.",
     "Planning stage 01 is a coordination surface and must never be used as a dependency gate.",
   ]),

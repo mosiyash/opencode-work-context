@@ -65,6 +65,16 @@ workspace and stage explicitly during recovery. Closing the incorrect
 association restores access to the original affinity but does not permit future
 rebinding to the incorrect stage.
 
+Explicit user creation and autonomous agent creation have different entry
+semantics. The `/wc` command contract marks user-issued `create` and `stage add`
+operations with `enterCurrentSession: true`. When the invoking native session
+has no historical affinity, workspace creation starts Planning and stage
+creation starts the new stage in that session. When an affinity already exists,
+creation remains session-neutral and requires resume in a separate native
+session. Autonomous tool calls omit the flag: workspaces remain unattached and
+stages remain planned. This preserves user intent without allowing background
+stage decomposition to switch the agent's current stage.
+
 ## Stage behavior
 
 - Active and planned stages create a session only when no OpenCode-backed

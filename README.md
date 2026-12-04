@@ -55,12 +55,17 @@ Then create a task and its first stage in OpenCode:
 /wc resume 000001 02
 ```
 
-`stage add` only creates a `planned` stage. It never starts a stage session or
-changes the invoking OpenCode session's current stage, regardless of whether
-that session is already associated with a workspace. Use
-`/wc resume <workspace> <stage>` in a separate OpenCode session to enter the new
-stage. Multiple sessions may work on the same non-terminal stage through
-explicit resume and handoff operations.
+An explicit user-issued `/wc create` enters Planning, and an explicit
+user-issued `/wc stage add` enters the new stage, when the invoking native
+OpenCode session has no historical work-context affinity. This supports opening
+a fresh native session before issuing either command. If the session already
+has an affinity, creation remains session-neutral and the result directs the
+user to resume in a separate native session.
+
+Autonomous agent calls remain different: creating a workspace or adding a stage
+without explicit user command intent never captures the invoking session. An
+agent-added stage stays `planned`. Multiple sessions may work on the same
+non-terminal stage through explicit resume and handoff operations.
 
 Stages remain in progress until the user explicitly requests `/wc stage finish`.
 Do not infer that request from completed work. Automatic completion is allowed

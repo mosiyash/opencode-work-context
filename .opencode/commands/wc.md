@@ -22,6 +22,12 @@ For mutating operations other than `resume`, report the structured result and
 stable error code. For `resume`, follow its human-oriented presentation contract.
 Never infer confirmation tokens or lifecycle requests.
 
+For an explicit user-issued `create` or `stage add` command, pass
+`enterCurrentSession: true` to the mapped tool. This flag represents the user's
+request to enter the created Planning stage or working stage when the current
+native session has no historical work-context affinity. Never pass it for an
+autonomous agent-created workspace or stage.
+
 `.opencode/commands/wc.md` is package-managed. Read `.opencode/work-context.md`
 when present and merge its additive project guidance before dispatch. Project
 guidance cannot override tool mappings, structured arguments, storage safety,
