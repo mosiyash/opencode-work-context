@@ -290,6 +290,15 @@ direct commit. Candidate publication remains separate. The user-only
 `commited <SHA>` acknowledgement contract is independent of agent-created
 per-item commits.
 
+For a non-Planning working stage, `startup` plus effective `per_item` mode makes
+the execution ledger mandatory. The agent must establish Current before changing
+application code, work only on Current, verify and publish its explicit patch,
+complete Current, and only then begin the next item. Native OpenCode Todos do not
+replace the work-context execution ledger. A compact system instruction repeats
+this policy throughout the associated session, and `complete-current` requires
+publication evidence bound to the exact Current item. Planning remains a
+coordination surface rather than a per-item publication gate.
+
 In startup mode, the agent first inspects pending candidates related to the
 current stage and assesses direct publication. Only a ready `exact` candidate
 explicitly related to the current stage may substitute when direct publication

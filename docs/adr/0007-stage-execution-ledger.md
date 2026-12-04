@@ -84,6 +84,13 @@ requests batching. Read-only checklist consumers render those structured fields
 and use stable item IDs for option identity, rather than deriving identity from
 item text.
 
+For non-Planning working stages in startup mode with effective `per_item` commit
+mode, the optional-storage compatibility rule does not make checklist-driven
+work optional. A missing or empty ledger is a setup state: the agent must create
+Current before implementation begins. Native OpenCode Todos are presentation
+state only and cannot substitute for this canonical ledger. Current advancement
+is additionally subject to the publication receipt contract in ADR-0011.
+
 Checklist state does not control lifecycle. Stage finish remains explicit and
 returns warnings for remaining work, blockers, and pending verification. It
 preserves the final ledger as a read-only historical record. Reopening the stage

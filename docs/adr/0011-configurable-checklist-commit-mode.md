@@ -29,6 +29,34 @@ atomic Git enforcement. A safe direct commit must be created before completing
 Current and must not include unrelated work. The existing user-commit
 acknowledgement contract remains independent from this policy.
 
+For a non-Planning working stage where the workspace is in `startup` mode and
+the effective commit mode is `per_item`, the checklist workflow is mandatory:
+
+1. The stage must have a non-empty execution ledger before implementation work
+   starts. Resume without Current directs the agent to create or repair the
+   ledger instead of inspecting or modifying application code.
+2. The agent works only on Current. Native OpenCode Todos may mirror the ledger
+   for presentation, but never replace it or authorize work on Queued items.
+3. After implementing Current, the agent records relevant verification, reads
+   the effective commit mode again, and publishes one explicit coherent patch.
+4. Publication records a durable local receipt bound to the workspace, stage,
+   stable Current item ID, execution revision, and resulting commit SHA.
+5. `complete_current` revalidates that receipt, commit reachability, effective
+   mode, and execution identity before promoting the next item. Completion
+   consumes the receipt, so one publication cannot satisfy multiple items.
+6. The next Current does not begin until the previous Current is published and
+   completed.
+
+The OpenCode system transform repeats a compact version of this policy before
+model requests for an associated stage. Resume remains the full durable source
+of context, while recurring injection prevents long conversations or compaction
+from silently weakening the workflow.
+
+Planning stage 01 remains a coordination surface rather than a publication
+gate. It may use an execution ledger, but the mandatory per-item publication
+guard applies only to working stages. Manual mode, standard workspaces, and
+legacy stages outside this combined mode retain their existing behavior.
+
 In startup mode, the agent assesses direct publication after inspecting related
 pending candidates. Only a ready exact candidate explicitly related to the
 current stage is acceptable when direct publication is unsafe but the patch is
@@ -46,6 +74,11 @@ incoherent boundary is a blocker and prevents completing Current.
 - Structured mode operations provide explicit setting and clearing semantics.
 - Git publication remains explicit and separately guarded by its existing
   candidate and commit operations.
+- Startup plus effective per-item mode becomes a deterministic item loop rather
+  than one-time advisory wording.
+- Working stages cannot start implementation without Current or advance Current
+  without publication evidence tied to that exact item.
+- Native Todos remain non-authoritative UI state.
 
 ## Alternatives considered
 
@@ -58,3 +91,15 @@ message, verification result, or inclusion of concurrent unrelated work.
 
 Rejected because the approved policy needs only a conservative manual default
 and per-item authorization. Additional modes would create unsupported semantics.
+
+### Rely on stronger prompt wording only
+
+Rejected because the resume instruction can lose salience during a long session
+or after compaction, and an agent can avoid the old conditional wording simply
+by never calling `complete_current`.
+
+### Treat every new Git commit as publication evidence
+
+Rejected because concurrent startup work may advance HEAD with an unrelated
+commit. Publication evidence must name the exact Current identity and revision;
+commit reachability alone is necessary but insufficient.
