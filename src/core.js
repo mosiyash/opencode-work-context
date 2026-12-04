@@ -14,7 +14,7 @@ import { DeliveryStore } from "./delivery.js";
 import { doctorDelivery as runDeliveryDoctor } from "./delivery-doctor.js";
 import { applyExecutionItemPatch, applyExecutionTextPatchItems, assertExecutionSize, EXECUTION_SECTIONS, executionInputUsesItems, executionItems, executionItemsFromState, executionPatchUsesItems, executionReadModel, executionSchemaFor, normalizeExecutionItemState, normalizeExecutionState } from "./stage-execution.js";
 import { CAPABILITY_CLASSIFICATIONS, CAPABILITY_DEPTHS, CAPABILITY_PROFILES, capabilityProfileMode, capabilityRecommendations, configureCapabilityMappings, readCapabilityMappings, resetCapabilityMappings, validateCapabilityMappings } from "./capability-profiles.js";
-import { acknowledgeGitCommit, initializeGitCheckpoint } from "./git-acknowledgement.js";
+import { acknowledgeGitCommit, gitPublicationReceipt, initializeGitCheckpoint } from "./git-acknowledgement.js";
 import { isCommitAncestor, repositoryState, rollbackCommitRef } from "./git-candidates.js";
 import { enqueueIntegrationNotice } from "./integration-notices.js";
 import { DependencyHandoffStore } from "./dependency-handoffs.js";
@@ -153,6 +153,12 @@ const executionInstruction = (record) => {
 const commitModeInstruction = (commitMode) => {
   if (commitMode.mode !== "per_item") return "";
   return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. This is an agent policy preflight, not atomic Git enforcement. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it before complete-current. Candidate publication remains separate. A committed integration candidate is a narrow substitute only when explicit durable coverage still names this exact Current item; do not publish it again, and complete Current only after remaining verification. Ordinary integration relations are traceability-only. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
+};
+const mandatoryChecklist = (workspaceRecord, stage, commitMode) => stage !== "01" && workspaceMode(workspaceRecord) === "startup" && commitMode.mode === "per_item";
+const mandatoryChecklistInstruction = (execution) => {
+  const current = execution ? executionReadModel(execution).current : null;
+  if (!current) return `\n\nMandatory startup per-item checklist: no Current item exists. Do not inspect or modify application code. First create or repair the authoritative work-context execution ledger with one bounded Current item and ordered Queued items. Native OpenCode Todos do not replace this ledger.`;
+  return `\n\nMandatory startup per-item checklist: work only on Current (${current.text}). Do not begin a Queued item. After implementation, record verification, re-read effective commit mode, publish the exact Current patch, record publication when using a direct commit, then call complete-current before starting the next item. Native OpenCode Todos do not replace this ledger.`;
 };
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
 const assertOpenCodeSessionAvailable = (events, opencodeSessionId, workspace, stage) => {
@@ -460,6 +466,16 @@ export class WorkContext {
     return { ok: true, data: { workspace, stage, mode: effective.mode, source: effective.source } };
   }
 
+  mandatoryChecklistReminder(workspace, stage) {
+    workspace = normalizeWorkspaceId(workspace);
+    stage = normalizeStageId(stage);
+    const workspaceRecord = this.storage.readWorkspace(workspace).data;
+    const stageRecord = this.storage.readStage(workspace, stage).data;
+    const commitMode = effectiveCommitMode(workspaceRecord, stageRecord);
+    if (!mandatoryChecklist(workspaceRecord, stage, commitMode)) return null;
+    return mandatoryChecklistInstruction(this.storage.readStageExecution(workspace, stage)).trim();
+  }
+
   candidates() { return new CandidateStore(this); }
   deliveries() { return new DeliveryStore(this); }
   handoffs() { return new DependencyHandoffStore(this.storage); }
@@ -629,8 +645,10 @@ export class WorkContext {
        const committedCoverage = workflowPolicy ? this.candidates().committedCoverageProjection(workspace).by_stage[stage] || null : null;
        const deliveryContext = stage === "01" ? this.deliveries().projection(workspace) : null;
        const hasDeliveryContext = deliveryContext && (deliveryContext.committed.count || deliveryContext.environments.length || deliveryContext.unavailable);
-       const workspaceKnowledge = activeKnowledge(this.listKnowledge(workspace).data);
-       const execution = this.storage.readStageExecution(workspace, stage);
+        const workspaceKnowledge = activeKnowledge(this.listKnowledge(workspace).data);
+        const execution = this.storage.readStageExecution(workspace, stage);
+        const checklistRequired = mandatoryChecklist(workspaceRecord, stage, commitMode);
+        const executionCurrent = execution ? executionReadModel(execution).current : null;
        const dependencyContext = stageRecord.data.depends_on.length ? this.handoffs().context(workspace, stage, this.listStages(workspace).data.stages) : null;
        const automaticFinish = automaticFinishAllowed(this.storage, workspace);
         const recommendations = capabilityRecommendations(this.storage, stageRecord.data, readCapabilityMappings(this.storage, { homeDir: this.options.capabilityProfilesHome }));
@@ -675,10 +693,10 @@ export class WorkContext {
              ...(workflowPolicy ? { workflow_policy: workflowPolicy } : {}),
              lifecycle: { automatic_finish_allowed: automaticFinish },
           },
-          next_action: hasPrompt ? confirmationRequired ? "await_confirmation" : "start_work" : "ask_questions",
+           next_action: checklistRequired && !executionCurrent ? "initialize_execution" : hasPrompt ? confirmationRequired ? "await_confirmation" : "start_work" : "ask_questions",
            instruction: `${hasPrompt
               ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${stage === "01" ? deliveryPlanningInstruction : ""}`
-             : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.`}${commitModeInstruction(commitMode)}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
+              : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.`}${commitModeInstruction(commitMode)}${checklistRequired ? mandatoryChecklistInstruction(execution) : ""}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
         },
       }, [workspace, stage]);
     });
@@ -690,7 +708,16 @@ export class WorkContext {
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("git-acknowledgement"), () => {
       assertActive(this.storage.readEvents(), workspace, stage, sessionId);
-      return this.result(acknowledgeGitCommit(this.storage, { workspace, stage, sessionId, sha }), ["local:git-checkpoint"]);
+      const workspaceRecord = this.storage.readWorkspace(workspace).data;
+      const stageRecord = this.storage.readStage(workspace, stage).data;
+      const commitMode = effectiveCommitMode(workspaceRecord, stageRecord);
+      const execution = this.storage.readStageExecution(workspace, stage);
+      const current = execution ? executionReadModel(execution).current : null;
+      if (mandatoryChecklist(workspaceRecord, stage, commitMode) && !current) fail(ERROR_CODES.EXECUTION_CURRENT_REQUIRED, "A Current execution item is required before recording per-item publication");
+      const publication = mandatoryChecklist(workspaceRecord, stage, commitMode)
+        ? { schema: 1, workspace, stage, current_item_id: current.id, execution_revision: execution.revision }
+        : null;
+      return this.result(acknowledgeGitCommit(this.storage, { workspace, stage, sessionId, sha, publication }), ["local:git-checkpoint"]);
     }, { session: sessionId, owner: actor(this.options) });
   }
 
@@ -1130,6 +1157,20 @@ export class WorkContext {
       const items = current && executionItems(current);
       const currentItem = items?.remaining.shift();
       if (!currentItem) fail(ERROR_CODES.INVALID_STATE, "No current execution item to complete");
+      const workspaceRecord = this.storage.readWorkspace(workspace).data;
+      const commitMode = effectiveCommitMode(workspaceRecord, stageRecord.data);
+      if (mandatoryChecklist(workspaceRecord, stage, commitMode)) {
+        const candidatePublication = this.candidates().publicationForCurrent(workspace, stage, currentItem.id, revision);
+        const directPublication = gitPublicationReceipt(this.storage, sessionId);
+        const matchingDirect = directPublication?.workspace === workspace && directPublication.stage === stage
+          && directPublication.current_item_id === currentItem.id && directPublication.execution_revision === revision
+          ? { commit_hash: directPublication.commit, source: "direct_commit" }
+          : null;
+        const publication = candidatePublication || matchingDirect;
+        if (!publication) fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current must have publication evidence bound to its exact item and revision before completion", { current_item_id: currentItem.id, execution_revision: revision });
+        const repository = repositoryState(this.storage.projectRoot);
+        if (!isCommitAncestor(repository.root, publication.commit_hash, repository.head)) fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current publication commit is not reachable from HEAD", { commit: publication.commit_hash, current_head: repository.head });
+      }
       items.completed.push(currentItem);
       const nextItems = normalizeExecutionItemState(items, current);
       const timestamp = new Date().toISOString();

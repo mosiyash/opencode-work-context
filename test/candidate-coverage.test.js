@@ -69,7 +69,9 @@ test("coverage requires a ready integration candidate and a Current item in ever
   try {
     const exact = context.createCandidate("999901", "Exact").data.candidate;
     assert.throws(() => context.confirmCandidateCoverage("999901", exact, ["01", "02"], "INTEGRATION_COVERAGE_CONFIRMED"), (error) => error.code === ERROR_CODES.INVALID_STATE);
+    context.setStageCommitMode("999901", "02", "manual");
     context.completeCurrentExecution("999901", "02", "stage-two", 1);
+    context.setStageCommitMode("999901", "02", null);
     assert.throws(() => context.confirmCandidateCoverage("999901", candidate, ["01", "02"], "INTEGRATION_COVERAGE_CONFIRMED"), (error) => error.code === ERROR_CODES.CANDIDATE_COVERAGE_CURRENT_REQUIRED);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

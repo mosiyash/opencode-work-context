@@ -31,7 +31,14 @@ const checkpointFor = (personalRoot, sessionId) => {
   const file = checkpointPath(personalRoot, sessionId);
   try {
     const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!value || value.schema !== 1 || value.session_id !== sessionId || typeof value.head !== "string" || !/^[0-9a-f]{40,64}$/.test(value.head) || typeof value.ref !== "string" || !value.ref.startsWith("refs/heads/")) {
+    const publication = value?.publication;
+    const validPublication = publication === undefined || (publication && publication.schema === 1
+      && typeof publication.workspace === "string" && /^\d{6}$/.test(publication.workspace)
+      && typeof publication.stage === "string" && /^\d{2}$/.test(publication.stage)
+      && typeof publication.current_item_id === "string" && publication.current_item_id.length <= 100
+      && Number.isInteger(publication.execution_revision) && publication.execution_revision >= 0
+      && typeof publication.commit === "string" && /^[0-9a-f]{40,64}$/.test(publication.commit));
+    if (!value || value.schema !== 1 || value.session_id !== sessionId || typeof value.head !== "string" || !/^[0-9a-f]{40,64}$/.test(value.head) || typeof value.ref !== "string" || !value.ref.startsWith("refs/heads/") || !validPublication) {
       fail(ERROR_CODES.STORAGE_ERROR, "Invalid Git acknowledgement checkpoint");
     }
     return { file, value };
@@ -78,7 +85,7 @@ export function initializeGitCheckpoint(storage, { workspace, stage, sessionId }
   return value;
 }
 
-export function acknowledgeGitCommit(storage, { workspace, stage, sessionId, sha }) {
+export function acknowledgeGitCommit(storage, { workspace, stage, sessionId, sha, publication = null }) {
   const input = assertAcknowledgementHash(sha);
   const checkpoint = checkpointFor(storage.personalRoot, sessionId);
   if (!checkpoint.value) fail(ERROR_CODES.GIT_ACKNOWLEDGEMENT_CHECKPOINT_MISSING, "No Git checkpoint exists for this active session");
@@ -93,7 +100,11 @@ export function acknowledgeGitCommit(storage, { workspace, stage, sessionId, sha
   if (verified.head !== state.head || verified.ref !== state.ref || gitOperationInProgress(verified.root)) {
     fail(ERROR_CODES.GIT_ACKNOWLEDGEMENT_REF_CHANGED, "Git state changed while acknowledging the commit");
   }
-  const value = { ...checkpoint.value, head: state.head, updated_at: new Date().toISOString() };
+  const value = { ...checkpoint.value, head: state.head, updated_at: new Date().toISOString(), ...(publication ? { publication: { ...publication, commit: state.head } } : {}) };
   atomicWrite(checkpoint.file, `${JSON.stringify(value, null, 2)}\n`);
-  return { acknowledged: true, commit: state.head };
+  return { acknowledged: true, commit: state.head, ...(value.publication ? { publication: value.publication } : {}) };
+}
+
+export function gitPublicationReceipt(storage, sessionId) {
+  return checkpointFor(storage.personalRoot, sessionId).value?.publication || null;
 }

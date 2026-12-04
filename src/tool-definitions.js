@@ -141,7 +141,7 @@ export const work_context_create_workspace = tool({ description: "Create a works
   return ctx.createWorkspace(a.title, { mode: a.mode, ...(enterCurrentSession ? { sessionId: randomUUID(), opencodeSessionId: oc.sessionID } : { startSession: false }) });
 }) });
 export const work_context_start_session = tool({ description: "Start a new active session for the stage permanently associated with this OpenCode session and return its human-oriented presentation, prompt, active workspace knowledge, and startup policy when applicable. A different stage requires a separate OpenCode session.", args: { ...common, summary: tool.schema.string().optional() }, execute: run((ctx, a, oc) => ctx.startSession(a.workspace, a.stage, { sessionId: randomUUID(), opencodeSessionId: oc.sessionID, summary: a.summary, takeover: true })) });
-export const work_context_acknowledge_commit = tool({ description: "Acknowledge a user-created current-HEAD commit for the active session using a short or full commit hash. This is a deterministic light control-plane operation and does not infer ownership.", args: { sha: tool.schema.string() }, execute: run((ctx, a) => {
+export const work_context_acknowledge_commit = tool({ description: "Validate and record a current-HEAD direct commit for the active session using a short or full commit hash. In mandatory startup per-item mode this binds publication to the exact Current item and revision.", args: { sha: tool.schema.string() }, execute: run((ctx, a) => {
   const affinity = sessionFromContext(ctx);
   const session = affinity && activeSessionFromContext(ctx, affinity.workspace, affinity.stage);
   if (!session) fail(ERROR_CODES.STAGE_CONTEXT_REQUIRED, "An active work-context stage is required to acknowledge a commit");

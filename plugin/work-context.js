@@ -19,19 +19,21 @@ export default async ({ client, directory, worktree }) => ({
       if (!fs.existsSync(context.storage.root)) return;
       const notices = withLock(context.storage.lockPath("write"), () => {
         const finding = context.diagnoseSessionAssociations(sessionID).data.findings[0];
-        if (finding) return { integration: [], dependency: [] };
+        if (finding) return { integration: [], dependency: [], reminder: null };
         const session = context.sessionByOpenCodeId(sessionID);
-        if (!session) return { integration: [], dependency: [] };
+        if (!session) return { integration: [], dependency: [], reminder: null };
         const coverage = context.candidates().committedCoverageProjection(session.workspace).by_stage[session.stage]?.items || [];
         const stages = context.listStages(session.workspace).data.stages;
         const stage = stages.find((item) => item.stage === session.stage);
         return {
           integration: consumeIntegrationNotices(projectRoot, sessionID, { personalRoot: context.storage.personalRoot, coverage }),
           dependency: consumeDependencyNotices(projectRoot, sessionID, { personalRoot: context.storage.personalRoot, records: context.handoffs().read(session.workspace).records, dependencies: stage?.depends_on || [], dependencyGenerations: Object.fromEntries((stage?.depends_on || []).map((dependency) => [dependency, stage.dependency_epochs?.[dependency]?.generation || 1])) }),
+          reminder: context.mandatoryChecklistReminder(session.workspace, session.stage),
         };
       }, { owner: "work-context integration notice", session: sessionID });
       appendIntegrationNotices(output.system, notices.integration);
       appendDependencyNotices(output.system, notices.dependency);
+      if (notices.reminder) output.system.push(notices.reminder);
     } catch {
       // Local notice delivery is best effort and must not interrupt a model request.
     }

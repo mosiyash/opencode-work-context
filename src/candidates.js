@@ -17,7 +17,7 @@ const coverageStageLimit = 20;
 const executionItemPattern = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|legacy-[0-9a-f]{24})$/;
 const timestamp = (value) => typeof value === "string" && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
 const metadataKeys = ["schema", "candidate", "workspace", "title", "message", "base_head", "status", "created_at", "updated_at", "selected_paths", "patch_file"];
-const optionalMetadataKeys = ["strategy", "related_stages", "coverage"];
+const optionalMetadataKeys = ["strategy", "related_stages", "coverage", "publication"];
 
 const validCoverage = (coverage) => coverage && typeof coverage === "object" && !Array.isArray(coverage)
   && Object.keys(coverage).every((key) => ["schema", "confirmed_at", "entries"].includes(key))
@@ -29,6 +29,11 @@ const validCoverage = (coverage) => coverage && typeof coverage === "object" && 
     && Number.isInteger(entry.execution_revision) && entry.execution_revision >= 0)
   && new Set(coverage.entries.map((entry) => entry.stage)).size === coverage.entries.length
   && coverage.entries.every((entry, index) => index === 0 || coverage.entries[index - 1].stage.localeCompare(entry.stage) < 0);
+const validPublication = (publication) => publication && typeof publication === "object" && !Array.isArray(publication)
+  && Object.keys(publication).every((key) => ["schema", "stage", "current_item_id", "execution_revision"].includes(key))
+  && publication.schema === 1 && /^\d{2}$/.test(publication.stage) && publication.stage !== "00"
+  && executionItemPattern.test(publication.current_item_id)
+  && Number.isInteger(publication.execution_revision) && publication.execution_revision >= 0;
 
 function validateCandidate(data, expectedId = null) {
   const valid = data && typeof data === "object" && !Array.isArray(data)
@@ -47,6 +52,7 @@ function validateCandidate(data, expectedId = null) {
       && Array.isArray(data.related_stages) && data.related_stages.every((stage) => /^\d{2}$/.test(stage) && stage !== "00")
       && new Set(data.related_stages).size === data.related_stages.length))
     && (!Object.hasOwn(data, "coverage") || (data.strategy === "integration" && validCoverage(data.coverage)))
+    && (!Object.hasOwn(data, "publication") || (data.strategy === "exact" && data.related_stages.length === 1 && validPublication(data.publication) && data.publication.stage === data.related_stages[0]))
     && (data.status === "committed"
       ? /^[0-9a-f]{40,64}$/.test(data.commit_hash) && timestamp(data.committed_at)
       : !Object.hasOwn(data, "commit_hash") && !Object.hasOwn(data, "committed_at"));
@@ -289,6 +295,28 @@ export class CandidateStore {
     return projection;
   }
 
+  exactPublicationEntry(workspace, data) {
+    if (data.strategy !== "exact" || data.related_stages.length !== 1 || data.related_stages[0] === "01") return null;
+    const stage = data.related_stages[0];
+    const workspaceRecord = this.context.storage.readWorkspace(workspace).data;
+    const stageRecord = this.context.storage.readStage(workspace, stage).data;
+    if (this.effectiveCommitMode(workspaceRecord, stageRecord) !== "per_item") return null;
+    const execution = this.context.storage.readStageExecution(workspace, stage);
+    const current = execution ? this.context.readStageExecution(workspace, stage).data.current : null;
+    return current ? { schema: 1, stage, current_item_id: current.id, execution_revision: execution.revision } : null;
+  }
+
+  publicationForCurrent(workspace, stage, currentItemId, executionRevision) {
+    const matches = this.projectionRecords(workspace).filter((candidate) => candidate.status === "committed").flatMap((candidate) => {
+      if (candidate.publication?.stage === stage && candidate.publication.current_item_id === currentItemId && candidate.publication.execution_revision === executionRevision) {
+        return [{ candidate: candidate.candidate, commit_hash: candidate.commit_hash, source: "exact_candidate" }];
+      }
+      const covered = candidate.coverage?.entries?.find((entry) => entry.stage === stage && entry.current_item_id === currentItemId && entry.execution_revision === executionRevision);
+      return covered ? [{ candidate: candidate.candidate, commit_hash: candidate.commit_hash, source: "integration_coverage" }] : [];
+    });
+    return matches.at(-1) || null;
+  }
+
   capture(workspace, id, input, options = {}) {
     workspace = options.allowStandard ? this.assertWorkspace(workspace) : this.assertStartup(workspace);
     const data = this.read(id, workspace);
@@ -334,6 +362,8 @@ export class CandidateStore {
     if (message !== undefined && (typeof message !== "string" || !message.trim())) fail(ERROR_CODES.INVALID_ARGUMENT, "Commit message must be a non-empty string");
     const commitMessage = message === undefined ? data.message : message.trim();
     this.validateCoverage(workspace, data);
+    const publication = this.exactPublicationEntry(workspace, data);
+    if (publication) data.publication = publication;
     let metadata;
     const published = commitPatch(this.context.storage.projectRoot, data.base_head, data.patch, commitMessage, {
       expectedHead: options.expectedHead,
