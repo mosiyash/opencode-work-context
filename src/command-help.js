@@ -70,7 +70,7 @@ const TOPICS = Object.freeze({
     "Force close is only for a stale active association after explicit diagnosis. It requires the exact FORCE_CLOSE token and must never close the presumed original affinity merely because split-brain diagnostics exist.",
   ]),
   acknowledge: Object.freeze([
-    "The command is intentionally spelled commited with one t. It acknowledges only a user-created current-HEAD commit for the active stage, validates branch and fast-forward state, performs no Git operation, and returns its compact structured result without a second analysis response.",
+    "The command is intentionally spelled commited with one t. It validates a current-HEAD direct commit for the active stage, records exact Current publication in mandatory startup per-item mode, performs no Git operation, and returns its compact structured result without a second analysis response.",
   ]),
   issues: Object.freeze([
     "Issue links are explicit workspace or stage metadata. Do not infer a stage when the command supplies only a workspace.",

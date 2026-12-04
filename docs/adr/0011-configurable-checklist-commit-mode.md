@@ -26,8 +26,9 @@ agent must define an explicit Current-item patch boundary, perform relevant
 verification, and use the read-only effective-mode operation immediately before
 each direct commit or candidate fallback. This is an agent-policy preflight, not
 atomic Git enforcement. A safe direct commit must be created before completing
-Current and must not include unrelated work. The existing user-commit
-acknowledgement contract remains independent from this policy.
+Current and must not include unrelated work. Direct commits use the existing
+current-HEAD acknowledgement operation to record Current-bound publication;
+committed exact candidates related only to the stage record it automatically.
 
 For a non-Planning working stage where the workspace is in `startup` mode and
 the effective commit mode is `per_item`, the checklist workflow is mandatory:

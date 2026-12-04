@@ -286,9 +286,10 @@ each direct commit or candidate fallback, the agent must read the effective mode
 again and proceed only while it returns `per_item`. This is an agent-policy
 preflight, not atomic Git enforcement. Before completing Current, the agent must
 define an explicit patch boundary, run relevant verification, and create a safe
-direct commit. Candidate publication remains separate. The user-only
-`commited <SHA>` acknowledgement contract is independent of agent-created
-per-item commits.
+direct commit. Candidate publication remains separate. After a direct commit,
+`commited <SHA>` validates current HEAD and records publication against the exact
+Current item. A committed exact candidate related only to the stage records the
+same evidence automatically.
 
 For a non-Planning working stage, `startup` plus effective `per_item` mode makes
 the execution ledger mandatory. The agent must establish Current before changing

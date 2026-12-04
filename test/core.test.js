@@ -300,7 +300,7 @@ test("per-item resume policy authorizes bounded commits without changing ledger 
     assert.deepEqual(resumed.data.resume.context.commit_mode, { mode: "per_item", source: "workspace" });
     assert.match(resumed.data.resume.instruction, /explicit patch boundary/);
     assert.match(resumed.data.resume.instruction, /read_effective_commit_mode/);
-    assert.match(resumed.data.resume.instruction, /create it before complete-current/);
+    assert.match(resumed.data.resume.instruction, /acknowledge_commit to bind publication to Current/);
     assert.match(resumed.data.resume.instruction, /Only a ready exact candidate explicitly related to this stage/);
     assert.match(resumed.data.resume.instruction, /Shared foundation and unconfirmed integration candidates do not satisfy Current completion/);
     assert.match(resumed.data.resume.instruction, /do not complete Current/);
@@ -308,6 +308,27 @@ test("per-item resume policy authorizes bounded commits without changing ledger 
     assert.deepEqual(context.readEffectiveCommitMode("999984", "02").data, { workspace: "999984", stage: "02", mode: "manual", source: "workspace" });
     const completed = context.completeCurrentExecution("999984", "02", "implementation", 1);
     assert.equal(completed.data.completed[0], "Implement change");
+  } finally { removeRoot(root); }
+});
+
+test("startup per-item working stages require Current before implementation", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Mandatory checklist", { workspace: "999961", sessionId: "planning", mode: "startup" });
+    context.handoff("999961", "01", "planning");
+    context.addStage("999961", "Implementation", { prompt: "Implement the bounded change." });
+    context.setWorkspaceCommitMode("999961", "per_item");
+
+    const resumed = context.startSession("999961", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation" });
+    assert.equal(resumed.data.resume.next_action, "initialize_execution");
+    assert.match(resumed.data.resume.instruction, /no Current item exists/);
+    assert.match(resumed.data.resume.instruction, /Do not inspect or modify application code/);
+    assert.match(context.mandatoryChecklistReminder("999961", "02"), /no Current item exists/);
+
+    context.replaceStageExecution("999961", "02", "implementation", 0, { remaining: ["Implement change"] });
+    assert.match(context.mandatoryChecklistReminder("999961", "02"), /work only on Current \(Implement change\)/);
+    assert.equal(context.mandatoryChecklistReminder("999961", "01"), null);
   } finally { removeRoot(root); }
 });
 

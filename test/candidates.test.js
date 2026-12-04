@@ -68,6 +68,27 @@ test("path capture snapshots tracked, deleted, and untracked files without chang
   } finally { cleanup(root); }
 });
 
+test("an exact stage candidate records publication for one startup per-item Current", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    context.handoff("999901", "01", "session-999901");
+    context.addStage("999901", "Implementation", { prompt: "Implement and publish Current." });
+    context.setWorkspaceCommitMode("999901", "per_item");
+    context.startSession("999901", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation" });
+    const execution = context.replaceStageExecution("999901", "02", "implementation", 0, { remaining: ["Change app"] }).data;
+    fs.writeFileSync(path.join(root, "app.txt"), "changed\n");
+    const candidate = context.createCandidate("999901", "Change app", null, { strategy: "exact", relatedStages: ["02"] }).data.candidate;
+    context.captureCandidate("999901", candidate, { paths: ["app.txt"] });
+    context.readyCandidate("999901", candidate);
+
+    const committed = context.commitCandidate("999901", candidate).data;
+    assert.deepEqual(committed.publication, { schema: 1, stage: "02", current_item_id: execution.current.id, execution_revision: execution.revision });
+    const completed = context.completeCurrentExecution("999901", "02", "implementation", execution.revision).data;
+    assert.equal(completed.completed[0], "Change app");
+  } finally { cleanup(root); }
+});
+
 test("exact patch capture can select one hunk while unrelated work remains", () => {
   const root = makeRepository();
   try {

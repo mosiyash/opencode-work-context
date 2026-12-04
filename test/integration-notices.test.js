@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import plugin from "../plugin/work-context.js";
+import { WorkContext } from "../src/core.js";
 import { appendIntegrationNotices, consumeIntegrationNotices, enqueueIntegrationNotice } from "../src/integration-notices.js";
 import { event } from "../src/sessions.js";
 
@@ -60,6 +61,26 @@ test("an immutable system array does not consume a pending notice", async () => 
     const hooks = await plugin({ client: { session: {} }, directory, worktree: directory });
     await hooks["experimental.chat.system.transform"]({ sessionID: "oc-1", model: "test" }, { system: Object.freeze(["base"]) });
     assert.equal(consumeIntegrationNotices(directory, "oc-1").length, 1);
+  } finally { remove(directory); }
+});
+
+test("the system transform repeats mandatory startup per-item Current policy", async () => {
+  const directory = root();
+  try {
+    const context = WorkContext.open(directory, { actor: "test" });
+    context.createWorkspace("Reminder", { workspace: "000001", sessionId: "planning", mode: "startup" });
+    context.handoff("000001", "01", "planning");
+    context.addStage("000001", "Implementation", { prompt: "Implement Current." });
+    context.setWorkspaceCommitMode("000001", "per_item");
+    context.startSession("000001", "02", { sessionId: "internal-1", opencodeSessionId: "oc-1" });
+    context.replaceStageExecution("000001", "02", "internal-1", 0, { remaining: ["Bounded change"] });
+    const hooks = await plugin({ client: { session: {} }, directory, worktree: directory });
+    const output = { system: ["base"] };
+
+    await hooks["experimental.chat.system.transform"]({ sessionID: "oc-1", model: "test" }, output);
+    assert.equal(output.system.length, 2);
+    assert.match(output.system[1], /work only on Current \(Bounded change\)/);
+    assert.match(output.system[1], /Native OpenCode Todos do not replace this ledger/);
   } finally { remove(directory); }
 });
 

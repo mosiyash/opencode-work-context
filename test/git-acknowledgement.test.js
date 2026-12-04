@@ -125,3 +125,25 @@ test("non-Git sessions remain usable and acknowledgement requires their missing 
     assert.throws(() => context.acknowledgeCommit("990001", "01", "session-1", "abcd"), (error) => error.code === ERROR_CODES.GIT_ACKNOWLEDGEMENT_CHECKPOINT_MISSING);
   } finally { cleanup(root); }
 });
+
+test("direct commit acknowledgement satisfies one exact startup per-item Current", () => {
+  const root = makeRepository();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Per-item acknowledgement", { workspace: "990002", sessionId: "planning", mode: "startup" });
+    context.handoff("990002", "01", "planning");
+    context.addStage("990002", "Implementation", { prompt: "Implement and publish Current." });
+    context.setWorkspaceCommitMode("990002", "per_item");
+    context.startSession("990002", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation" });
+    const execution = context.replaceStageExecution("990002", "02", "implementation", 0, { remaining: ["First change", "Second change"] }).data;
+    const head = commit(root, "first item");
+
+    assert.throws(() => context.completeCurrentExecution("990002", "02", "implementation", execution.revision), (error) => error.code === ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED);
+    const acknowledged = context.acknowledgeCommit("990002", "02", "implementation", head).data;
+    assert.equal(acknowledged.publication.current_item_id, execution.current.id);
+    assert.equal(acknowledged.publication.execution_revision, execution.revision);
+    const completed = context.completeCurrentExecution("990002", "02", "implementation", execution.revision).data;
+    assert.equal(completed.current.text, "Second change");
+    assert.throws(() => context.completeCurrentExecution("990002", "02", "implementation", completed.revision), (error) => error.code === ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED);
+  } finally { cleanup(root); }
+});
