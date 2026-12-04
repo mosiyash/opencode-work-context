@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "08",
-  "revision": 3,
+  "revision": 5,
   "created_at": "2026-12-04T16:46:56.882Z",
-  "updated_at": "2026-12-04T16:54:45.146Z",
+  "updated_at": "2026-12-04T17:03:16.337Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -21,13 +21,14 @@
         "text": "Update authoritative sources, regenerate package-managed projections through the supported workflow, and add durable contract-focused tests."
       }
     ],
-    "completed": [],
-    "remaining": [
+    "completed": [
       {
         "id": "911288b0-c053-4370-8c21-76f8109fe8a2",
         "text": "Research the authoritative resume, command/help, execution, stage creation, dependency, and generation paths; formulate the contract delta; then implement the minimal guidance, documentation, generated outputs, and durable tests.",
         "details": "Do not inspect or modify application code until this ledger exists. Keep semantic classification agent-driven, avoid keyword heuristics and new confirmation tokens, and use existing tools unless a concrete integrity gap proves otherwise."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "cc014168-f7d3-4e9b-bd4e-d77f6bb11be6",
         "text": "Run independent regression review and the required focused/full verification, fix any findings, and record evidence plus the atomic stage-split assessment.",
@@ -62,6 +63,14 @@
       {
         "id": "d673361b-c8f9-4f7b-a39b-4ae51d64ff32",
         "text": "Existing add-stage calls are individually transactional but not batch-atomic. The safe contract is to report partial success, retry missing stages or block, and not begin implementation without persistence or explicit user permission; no atomic stage-split operation is required now."
+      },
+      {
+        "id": "0b60c043-735f-4cec-8ecf-17520e234b32",
+        "text": "Independent review found one stale protocol-minor assertion and no contract or lifecycle regressions; the assertion was updated and protocol descriptor coverage now includes scope narrowing guidance."
+      },
+      {
+        "id": "987f590f-8dbc-4052-bfcc-32511d20010a",
+        "text": "No atomic stage-split tool is needed now: existing operations satisfy the flow, each call is transactional, and the documented partial-success blocker preserves correctness without falsely promising batch rollback. Reconsider only if the product later requires all-or-nothing movement of execution items, stage creation, and dependency edges."
       }
     ],
     "blockers": [],
@@ -85,6 +94,34 @@
       {
         "id": "0bb8124b-c7f5-498d-b63a-038cf41d6294",
         "text": "Whitespace and generated-source checks passed: git diff --check; commands/wc.md matches .opencode/commands/wc.md and the protocol marker."
+      },
+      {
+        "id": "277672a5-9d16-42de-af4a-2718b09f2e46",
+        "text": "Independent reviewer completed regression review; its only confirmed finding was fixed."
+      },
+      {
+        "id": "c2781ad7-7509-4058-98f6-27ed80736952",
+        "text": "Focused post-review tests passed: node --test test/core.test.js test/delivery-doctor.test.js (70/70)."
+      },
+      {
+        "id": "22f17805-0717-4e45-8173-454f2236a3a5",
+        "text": "Full npm test passed after stabilizing the real-tool-event TUI assertion: 417 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "46baf9e6-9d3f-48f9-99ad-d86dac8e7ac2",
+        "text": "Serial full Node test run passed: 417 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "0ce47702-31f3-4087-9d46-828d202341ad",
+        "text": "TUI checks passed under Node and Bun: 113 passed with 2 skipped; npm run test:tui 115/115."
+      },
+      {
+        "id": "506e55b1-f51b-44f5-b88f-41cb83a9558c",
+        "text": "Integration suite passed: npm run test:integration (31/31)."
+      },
+      {
+        "id": "9d8644e1-3939-40fd-8ea8-f208e203a340",
+        "text": "Packaging and repository checks passed: npm pack --dry-run, npm run check:language, and git diff --check."
       }
     ]
   }

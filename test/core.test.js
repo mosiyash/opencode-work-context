@@ -310,6 +310,16 @@ test("resume guidance treats broad decomposable scope as a focused decision with
     assert.match(broad.data.resume.instruction, /not a generic approval gate/);
     assert.match(broad.data.resume.instruction, /never authorizes automatic simplification/);
     assert.match(broad.data.resume.instruction, /Do not ask again.*recorded execution decision/s);
+
+    context.replaceStageExecution("999958", "03", "broad", 0, {
+      remaining: ["Implement the confirmed full scope"],
+      decisions: ["The user confirmed the full scope as intentional and coherent."],
+    });
+    context.handoff("999958", "03", "broad");
+    const confirmed = context.startSession("999958", "03", { sessionId: "confirmed" });
+    assert.equal(confirmed.data.resume.next_action, "start_work");
+    assert.deepEqual(confirmed.data.resume.context.execution_state.decisions, ["The user confirmed the full scope as intentional and coherent."]);
+    assert.match(confirmed.data.resume.instruction, /Do not ask again when.*recorded execution decision/s);
   } finally { removeRoot(root); }
 });
 

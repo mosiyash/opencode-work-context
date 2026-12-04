@@ -1092,7 +1092,10 @@ test("TUI live update reads a newly added stage from the real tool event shape",
         part: { type: "tool", tool: "work_context_add_stage", state: { status: "completed" } },
       },
     });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    const deadline = Date.now() + 1000;
+    while (snapshots.at(-1).data.stages.at(-1).title !== "Added by tool" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.equal(snapshots.at(-1).data.stages.at(-1).title, "Added by tool");
   } finally { removeRoot(root); }
 });

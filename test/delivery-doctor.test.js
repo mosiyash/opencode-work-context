@@ -42,11 +42,12 @@ const marker = (overrides = {}) => `<!-- opencode-work-context-protocol: ${JSON.
 const writeCommand = (root, value = WORK_CONTEXT_PROTOCOL_MARKER) => write(root, ".opencode/commands/wc.md", `${value}\ncommand body\n`);
 const findingIds = (result) => result.findings.map((finding) => finding.id);
 
-test("protocol descriptor advertises both commit-all phases", () => {
-  assert.deepEqual(WORK_CONTEXT_PROTOCOL, { schema: 1, major: 2, minor: 0 });
+test("protocol descriptor advertises commit-all, scoped help, and scope narrowing guidance", () => {
+  assert.deepEqual(WORK_CONTEXT_PROTOCOL, { schema: 1, major: 2, minor: 1 });
   assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("commit.inspect_all"));
   assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("commit.all"));
   assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("help.scoped"));
+  assert.ok(WORK_CONTEXT_PROTOCOL_DESCRIPTOR.operations.includes("scope.narrowing.guidance"));
 });
 const snapshot = (root, relative = "") => fs.readdirSync(path.join(root, relative), { withFileTypes: true })
   .sort((left, right) => left.name.localeCompare(right.name))
