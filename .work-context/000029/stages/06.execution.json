@@ -1,0 +1,125 @@
+{
+  "schema": 2,
+  "workspace": "000029",
+  "stage": "06",
+  "revision": 11,
+  "created_at": "2026-12-04T12:44:14.033Z",
+  "updated_at": "2026-12-04T13:26:08.407Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "8297726f-1bc8-4557-be9c-663c3682bbb3",
+        "text": "Make startup + per_item stages use an authoritative execution checklist and short per-item commits by default."
+      },
+      {
+        "id": "5008d8d7-2d76-4603-922a-6c78040e53c5",
+        "text": "Preserve the distinction between user-created TUI stages and agent-created planned/delegated stages."
+      }
+    ],
+    "completed": [
+      {
+        "id": "7817d36b-13a3-410a-9522-099d3d422cf3",
+        "text": "Restore user-initiated create-and-enter flows for TUI stage creation and /wc create while preserving agent-neutral stage add."
+      },
+      {
+        "id": "3c8419be-7ea5-46c2-abf4-ba0f457e1c94",
+        "text": "Specify the mandatory startup + per_item checklist and publication contract."
+      },
+      {
+        "id": "4977a0cd-22be-43c4-9e45-d09417c64b74",
+        "text": "Implement recurring instructions and enforcement guards."
+      },
+      {
+        "id": "3fef8b50-d921-4c9e-a626-95334cff1715",
+        "text": "Update authoritative documentation and tests."
+      },
+      {
+        "id": "e5ebfd49-292b-420c-94cc-0c2e48d46739",
+        "text": "Run focused and full verification."
+      }
+    ],
+    "remaining": [],
+    "decisions": [
+      {
+        "id": "db5bf2de-0ed4-4cc0-ad56-69878a9f1cd8",
+        "text": "User-created Ctrl+X N stages should enter the new stage automatically."
+      },
+      {
+        "id": "d0b0c093-b4cf-4f16-9e0f-11780f275c00",
+        "text": "Agent-created stages must remain planned unless explicitly resumed or delegated according to contract."
+      },
+      {
+        "id": "1f5df13b-20ae-4079-8fe0-362ca32f65d8",
+        "text": "Startup + per_item work must not begin without an execution checklist."
+      },
+      {
+        "id": "2e713625-1f4c-41e1-a628-c58eab9b7cc9",
+        "text": "Use recurring instructions plus technical guards, not instructions alone."
+      },
+      {
+        "id": "49f5d46f-4464-44f4-a846-03eda03578d2",
+        "text": "A user-issued /wc create should immediately enter the new workspace Planning stage in that native session when affinity permits."
+      },
+      {
+        "id": "5c36419f-d528-40db-a788-414d467d2582",
+        "text": "A user-triggered TUI create-and-open action should create a separate native session for the new stage rather than rebind an associated session."
+      },
+      {
+        "id": "d33a658e-d464-4c7f-a6fe-4478b1da77ad",
+        "text": "The final verification-only checklist item produced no repository change; it was moved to Completed as a bootstrap ledger correction after all implementation items had already been published."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "bc244408-560b-4ff6-8738-08cd7c0c7600",
+        "text": "Focused integration and installer tests passed: 44/44."
+      },
+      {
+        "id": "4b0dfcc2-c118-472c-89fa-eb589ff887ec",
+        "text": "git diff --check passed before publication."
+      },
+      {
+        "id": "8ccdd320-61d5-4e65-948a-39b5df15597e",
+        "text": "Exact candidate CC-000021 committed as aaed0a77cb143383b41634a4955130f7eb90a0a3."
+      },
+      {
+        "id": "9e08cb66-16e6-4ec3-9dcb-d9e2d25beca3",
+        "text": "Mandatory startup + per_item contract documented and language-checked."
+      },
+      {
+        "id": "6c534985-1bf0-4f0f-87d1-b934187abdfc",
+        "text": "Exact candidate CC-000022 committed as d01581760713ffb8a1c291f36dbdaea14394b65f."
+      },
+      {
+        "id": "5fd3542d-d709-4f68-8a5a-d395454947ac",
+        "text": "Focused enforcement regression suite passed: 145/145."
+      },
+      {
+        "id": "162da3a7-026b-42e0-8abd-c318359ddc29",
+        "text": "git diff --check passed for enforcement changes."
+      },
+      {
+        "id": "08d9a4d0-25ed-438d-aa68-0a16fa77cb54",
+        "text": "Focused contract and publication tests passed: 118/118."
+      },
+      {
+        "id": "62713f47-2691-4c4b-9d88-f0b01d58025a",
+        "text": "Repository language and whitespace checks passed."
+      },
+      {
+        "id": "2552c5a4-017a-4b27-b3c3-59595f164075",
+        "text": "Full npm test suite passed: 415 passed, 2 expected skips."
+      },
+      {
+        "id": "fc490475-7683-46e7-a327-94c962c5c1a1",
+        "text": "npm package dry run succeeded with 113 files."
+      },
+      {
+        "id": "726560b5-7c89-467c-9cf9-e204ea1c69a3",
+        "text": "Final repository language and whitespace checks passed."
+      }
+    ]
+  }
+}

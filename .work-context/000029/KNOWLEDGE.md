@@ -19,3 +19,23 @@ When several stages have one coherent overlapping change, agents must not infer 
 - Sources: ["docs/adr/0013-dependency-delegation-and-structured-handoffs.md","docs/adr/0007-stage-execution-ledger.md","src/dependency-handoffs.js","src/core.js","src/integration-notices.js","src/storage.js","src/tool-definitions.js","plugin/work-context.js","plugin/stages-tui.js","test/dependency-handoffs.test.js","test/stages-tui.test.js"]
 
 Work Context now treats dependency delegation as an explicit repository-local contract. An active working stage can atomically create a planned delegated stage and add the new stage as its dependency; explicit add/remove operations mutate existing edges under the shared transaction with Planning, lifecycle, missing-stage, duplicate, self-edge, and cycle validation. Every edge has a monotonically increasing generation so remove/re-add cannot resurrect stale handoffs. Intermediate handoffs require the active source session and do not satisfy dependencies. Explicit stage finish atomically publishes one immutable final handoff to formal direct dependents; completed/archived lifecycle states alone determine satisfaction. Bounded tracked handoff/status records carry concise outcome, explicit committed evidence reachable from HEAD, verification, blockers, source/targets, edge generations, and stable identity/timestamps. Storage limits compact old non-current history into content-digest summaries without blocking required lifecycle transitions. Already-active unambiguous dependent sessions receive at-most-once system notices before their next model request through the existing system-transform transport; local delivery cursors, direct resume context, and sidebar snapshots provide isolation and fallback. Notices quote stage text as data within the same trusted workspace and never submit prompts, advance execution, switch sessions, or change lifecycle. The checklist dialog stores item guidance in plugin-private option metadata instead of the host-reserved details field, preventing one-character-column wrapping.
+
+## KC-0003: Scoped wc help dispatch contract
+
+- Kind: decision
+- Status: active
+- Created: 2026-12-04T12:14:47.877Z
+- Updated: 2026-12-04T12:14:47.877Z
+- Sources: ["commands/wc.md","src/command-help.js","src/core.js","src/protocol.js","src/tool-definitions.js","test/core.test.js","test/installer.test.js","test/delivery-doctor.test.js"]
+
+The package-managed /wc prompt is a compact dispatcher: it retains exact command-to-tool mappings and universal safety invariants, then requires work_context_help with the canonical selector before every non-help operation. Scoped help returns matched, selector, syntax, tool, topic, guidance, and note; unknown selectors fail closed for mutations. Detailed command semantics live in the plugin's versioned command-help catalog rather than fixed file line ranges. This is protocol 2.0 because a compact dispatcher cannot safely operate with a pre-scoped-help plugin; delivery doctor rejects that major mismatch. The generated command projection and route/tool parity are tested. Version 0.17.0 publishes this contract.
+
+## KC-0004: Mandatory startup per-item execution workflow
+
+- Kind: decision
+- Status: active
+- Created: 2026-12-04T14:16:10.481Z
+- Updated: 2026-12-04T14:16:10.481Z
+- Sources: ["docs/adr/0004-stage-session-switcher.md","docs/adr/0007-stage-execution-ledger.md","docs/adr/0011-configurable-checklist-commit-mode.md","plugin/work-context.js","src/candidates.js","src/core.js","src/git-acknowledgement.js"]
+
+For non-Planning working stages, startup mode combined with effective per_item commit mode now requires an authoritative execution Current before implementation. Native OpenCode Todos are non-authoritative. The system hook repeats the Current-only policy on every model request. Direct commits record Current-bound publication through commit acknowledgement; exact single-stage candidates record it automatically; confirmed integration coverage remains the multi-stage exception. complete-current validates item identity, execution revision, commit reachability, and publication evidence. Explicit user-issued /wc create and /wc stage add may enter Planning or the new stage only from a native session without historical affinity, while autonomous agent creation remains session-neutral.
