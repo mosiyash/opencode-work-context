@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "09",
-  "revision": 4,
+  "revision": 7,
   "created_at": "2026-12-06T04:05:41.966Z",
-  "updated_at": "2026-12-06T08:34:06.020Z",
+  "updated_at": "2026-12-06T08:48:31.119Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -21,13 +21,13 @@
       {
         "id": "c8aa048b-af05-4386-807f-a13dd4f5fc96",
         "text": "Map the existing explore/research/scout workflow and project knowledge mechanisms, then identify why reusable findings are not persisted or reused."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "09016c31-a404-4173-a27a-7db6ebbb4a6e",
         "text": "Define capture, deduplication, provenance, freshness, and retrieval rules for durable project knowledge."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "d29889e7-e457-4615-b92b-056f3f3f656e",
         "text": "Design the smallest compatible integration and identify any architectural contract or ADR implications."
@@ -65,6 +65,18 @@
       {
         "id": "13fb1cba-cdea-4762-b920-4198659bba7c",
         "text": "Every project-related research task must close with an explicit durable knowledge outcome or a recorded no-durable-finding reason; silent loss at the Task boundary is not acceptable."
+      },
+      {
+        "id": "e25625fc-d39c-4404-a4f6-2eae42af234c",
+        "text": "The smallest compatible integration is a parent-owned two-step research protocol: prepare retrieves knowledge and issues a session-bound receipt; close consumes it with one explicit disposition and atomically records any knowledge mutation plus an auditable outcome."
+      },
+      {
+        "id": "6acdaf8c-ac50-4a19-8799-ff77134aea00",
+        "text": "Technical knowledge will retain the existing active/superseded lifecycle and add optional freshness, observed-revision, code-anchor, and invalidation metadata; existing entries remain valid without migration."
+      },
+      {
+        "id": "d25ec954-1dbc-4321-a85d-e35dbca3e066",
+        "text": "Machine-enforced drift strictness belongs in validated project config, while additive project-specific evidence and research guidance remains in .opencode/work-context.md."
       }
     ],
     "blockers": [],
@@ -80,6 +92,18 @@
       {
         "id": "ceda5be1-a80a-416b-9910-76bb8dc4e1c5",
         "text": "The user confirmed warning-by-default drift enforcement with project-level blocking overrides."
+      },
+      {
+        "id": "d07da813-414e-4db2-bce9-809ecc917c27",
+        "text": "Recorded the accepted architectural contract and rejected alternatives in ADR-0014, including backward compatibility, storage boundaries, warning/block behavior, and path-level drift semantics."
+      },
+      {
+        "id": "630ab960-d276-4cb2-b6c4-39eebb41508d",
+        "text": "Independent deep architecture review reached SHIP after resolving dirty-worktree provenance, Task-boundary overclaims, deterministic disposition transitions, deleted-anchor drift, receipt replay and expiry, ledger bounds, and blocking-mode closure semantics."
+      },
+      {
+        "id": "81aa99f3-cf46-4772-97b4-e106fac187c7",
+        "text": "Documentation language check and targeted git diff whitespace validation passed."
       }
     ]
   }
