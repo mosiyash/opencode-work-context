@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "09",
-  "revision": 17,
+  "revision": 19,
   "created_at": "2026-12-06T04:05:41.966Z",
-  "updated_at": "2026-12-06T10:39:53.630Z",
+  "updated_at": "2026-12-06T10:42:04.385Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -45,13 +45,13 @@
       {
         "id": "e46d0575-e286-4620-9951-4dec4a293457",
         "text": "Run all required release checks, create the release commit and matching tag, and push them to main."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "4ff56323-63b0-4f14-a600-a9255a3a3b0f",
         "text": "Monitor the trusted-publishing workflow and verify the published npm version and latest dist-tag."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "de81c9dc-e7c3-4aa6-884b-28b02b51c382",
         "text": "Report the verified release and exact upgrade instructions for pinned and managed installations."
@@ -172,6 +172,10 @@
       {
         "id": "1ce1cd41-b585-43f7-9e7f-41f83d2251ca",
         "text": "Verified directly from the npm registry after propagation that opencode-work-context@0.19.0 exists and the latest dist-tag resolves to 0.19.0."
+      },
+      {
+        "id": "453abe40-d3c3-4aa2-b7cd-e38e8e0a7280",
+        "text": "Prepared the final release report with exact version 0.19.0 and installation-specific upgrade commands: pinned projects use npx --yes opencode-work-context@0.19.0 init --force; managed activation uses opencode plugin opencode-work-context@0.19.0 --force; because the /wc contract changed, every activated project also runs npx --yes opencode-work-context@0.19.0 activate --force; OpenCode is restarted after each applicable update."
       }
     ]
   }
