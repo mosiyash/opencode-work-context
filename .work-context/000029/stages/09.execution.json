@@ -1,0 +1,73 @@
+{
+  "schema": 2,
+  "workspace": "000029",
+  "stage": "09",
+  "revision": 2,
+  "created_at": "2026-12-06T04:05:41.966Z",
+  "updated_at": "2026-12-06T04:09:25.243Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "45235ad4-777e-4a10-b688-61ef34291948",
+        "text": "Reduce repeated project research by preserving reusable, verified findings in the project's durable knowledge base."
+      },
+      {
+        "id": "c3d6bca6-a35c-48ac-86d6-1cd0e4873400",
+        "text": "Cover the explore/research/scout workflow and its handoff into authoritative project knowledge without storing transient or speculative observations."
+      }
+    ],
+    "completed": [],
+    "remaining": [
+      {
+        "id": "c8aa048b-af05-4386-807f-a13dd4f5fc96",
+        "text": "Map the existing explore/research/scout workflow and project knowledge mechanisms, then identify why reusable findings are not persisted or reused."
+      },
+      {
+        "id": "09016c31-a404-4173-a27a-7db6ebbb4a6e",
+        "text": "Define capture, deduplication, provenance, freshness, and retrieval rules for durable project knowledge."
+      },
+      {
+        "id": "d29889e7-e457-4615-b92b-056f3f3f656e",
+        "text": "Design the smallest compatible integration and identify any architectural contract or ADR implications."
+      },
+      {
+        "id": "9b7c4aa8-35d5-4be4-afb9-6da59116d45a",
+        "text": "Implement the agreed integration with tests and authoritative documentation."
+      },
+      {
+        "id": "8714f786-ac05-4043-9798-9bddc6b6ec79",
+        "text": "Verify that later agents can reuse persisted findings and avoid redundant investigation."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "da063183-8a3f-4cb0-9157-0f56cd11d678",
+        "text": "The intended outcome is project-scoped durable reuse of previously discovered facts, rather than relying only on an individual agent session's context."
+      },
+      {
+        "id": "0c744798-8206-4bb5-9a51-2a75595639d7",
+        "text": "Only reusable, verified findings should enter the project knowledge base; transient search traces and unconfirmed guesses should not."
+      },
+      {
+        "id": "14012872-0871-4936-9178-24cc217777d3",
+        "text": "The package should provide a cross-project knowledge lifecycle foundation, while each project may add stricter capture, validation, freshness, and retrieval guidance without replacing the base safety contract."
+      },
+      {
+        "id": "404c0840-26e4-441d-8e28-d99bfd63f99e",
+        "text": "Knowledge freshness must account for code drift: persisted findings need traceable evidence and a review path that can detect when relevant code changes without a corresponding knowledge update."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "38b1a4f9-6532-4e0b-9a9a-10a64fd97f0b",
+        "text": "Mapped the existing knowledge write/read path, resume injection, plugin hooks, native Task boundary, and global explore/scout/research prompts using repository inspection and independent subagent research."
+      },
+      {
+        "id": "2da8fb7d-12b1-498d-a5b4-c3bfc0961b89",
+        "text": "Checked authoritative OpenCode documentation and plugin API sources; no stable documented hook provides an authoritative completed-subagent report suitable for automatic persistence."
+      }
+    ]
+  }
+}

@@ -39,3 +39,13 @@ The package-managed /wc prompt is a compact dispatcher: it retains exact command
 - Sources: ["docs/adr/0004-stage-session-switcher.md","docs/adr/0007-stage-execution-ledger.md","docs/adr/0011-configurable-checklist-commit-mode.md","plugin/work-context.js","src/candidates.js","src/core.js","src/git-acknowledgement.js"]
 
 For non-Planning working stages, startup mode combined with effective per_item commit mode now requires an authoritative execution Current before implementation. Native OpenCode Todos are non-authoritative. The system hook repeats the Current-only policy on every model request. Direct commits record Current-bound publication through commit acknowledgement; exact single-stage candidates record it automatically; confirmed integration coverage remains the multi-stage exception. complete-current validates item identity, execution revision, commit reachability, and publication evidence. Explicit user-issued /wc create and /wc stage add may enter Planning or the new stage only from a native session without historical affinity, while autonomous agent creation remains session-neutral.
+
+## KC-0005: Research findings currently die at the native Task boundary
+
+- Kind: fact
+- Status: active
+- Created: 2026-12-06T04:09:16.398Z
+- Updated: 2026-12-06T04:09:16.398Z
+- Sources: ["src/core.js","src/knowledge.js","src/tool-definitions.js","plugin/work-context.js","commands/wc.md","https://opencode.ai/docs/agents/","https://opencode.ai/docs/build/plugins/server/","https://github.com/anomalyco/opencode/blob/dev/packages/plugin/src/README.md"]
+
+Explore, scout, and research subagents return textual findings to the parent agent, but Work Context does not observe or persist that result. The plugin currently injects already-persisted context and reacts to structured work_context tool calls; it has no stable subagent-completion hook that provides a trustworthy final report. Parent and research agent prompts also do not require consulting or updating workspace knowledge. Consequently, reusable findings survive only in transient conversation context unless the parent explicitly calls a structured knowledge operation. Active knowledge is reused only through work_context_start_session resume context. A safe cross-project foundation should therefore use explicit typed persistence and retrieval contracts, while allowing each project to add capture and validation guidance. Experimental idle events may assist best-effort coordination but must not be treated as authoritative completion or persistence triggers.
