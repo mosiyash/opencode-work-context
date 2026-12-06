@@ -182,3 +182,35 @@ test("drift warnings include unreachable revisions and block mode rejects unrela
     assert.throws(() => close(blocked, prepared, { disposition: "conflict", summary: "Wrong record.", knowledgeIds: ["KC-0002"] }), (error) => error.code === ERROR_CODES.RESEARCH_DRIFT_BLOCKED);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a later agent retrieves persisted findings before repeating project research", () => {
+  const { dir, context } = setup();
+  try {
+    const first = context.prepareResearch("999901", "01", "session", "ordinary acceptance flow");
+    close(context, first, {
+      disposition: "create",
+      summary: "The acceptance flow is now durable.",
+      knowledge: {
+        title: "Ordinary acceptance flow",
+        kind: "procedure",
+        text: "Reuse the persisted acceptance flow instead of rediscovering it.",
+        sources: ["test/research.test.js"],
+      },
+    });
+    context.handoff("999901", "01", "session");
+
+    const later = WorkContext.open(dir, { actor: "later-agent", initialize: false });
+    later.startSession("999901", "01", { sessionId: "later-session" });
+    const prepared = later.prepareResearch("999901", "01", "later-session", "ordinary acceptance flow");
+
+    assert.deepEqual(prepared.data.knowledge.map((record) => record.id), ["KC-0001"]);
+    assert.equal(prepared.data.knowledge[0].text, "Reuse the persisted acceptance flow instead of rediscovering it.");
+    const closed = later.closeResearch("999901", "01", "later-session", {
+      receiptId: prepared.data.receipt.id,
+      disposition: "no_durable_findings",
+      reason: "The persisted finding fully answered the question.",
+    });
+    assert.equal(closed.data.outcome.disposition, "no_durable_findings");
+    assert.equal(later.listKnowledge("999901").data.length, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
