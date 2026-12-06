@@ -552,6 +552,9 @@ Installed files and project state:
 - `.work-context/local/` in `.gitignore` for personal session events.
 - `<workspace>/KNOWLEDGE.md` is the canonical durable knowledge ledger and is
   created on the first explicit knowledge operation.
+- `<workspace>/research-outcomes.jsonl` is the append-only canonical audit ledger
+  for closed research receipts. Open receipts are local-only under
+  `.work-context/local/`.
 - `<workspace>/stages/<stage>.execution.json` is the optional canonical,
   stage-local execution ledger and is created on the first explicit replacement
   or incremental update.
@@ -728,6 +731,39 @@ Every stage start/resume includes all active entries in
 workspace-wide context and avoid repeating earlier analysis unless an entry is
 incomplete, contradicted, or requires verification. Superseded entries and full
 stage results are not injected into later stages.
+
+### Research Knowledge Lifecycle
+
+For project-related research, the parent agent calls `research prepare` before
+delegation and `research close` after it has reviewed the report. Preparation
+returns at most 20 relevant active entries, checks retrieved technical anchors
+against the current worktree, and issues a one-use receipt bound to the
+workspace, stage, and active session. It expires after 30 days. The parent, not
+the subagent or an idle-event hook, closes the receipt with exactly one
+disposition: `create`, `update`, `confirm`, `supersede`, `conflict`, or
+`no_durable_findings`.
+
+Technical knowledge records may carry a normalized scope, discriminator,
+observation revision, file anchors with SHA-256 digests, freshness, and optional
+invalidation triggers. Legacy records remain valid and are `untracked`.
+Preparing research marks changed or deleted technical anchors `needs_review`;
+this detects committed and uncommitted changes without claiming semantic impact.
+The default `knowledge.drift_enforcement` configuration is `warn`. Set it to
+`block` to prevent a receipt with retrieved stale knowledge from closing as
+`create` or `no_durable_findings`; the parent must explicitly update, confirm,
+supersede, or record a conflict instead.
+
+```yaml
+knowledge:
+  drift_enforcement: warn # or block
+```
+
+Research outcomes store only bounded normalized conclusions: a 500-character
+task, a 1,000-character summary or no-finding reason, and at most 20 knowledge
+IDs. The ledger is capped at 10,000 records and 8 MiB. Preparation reserves
+closure capacity, so an issued receipt remains closable even if other research
+finishes first. Maintenance is required before issuing a receipt when capacity
+cannot safely be reserved.
 When a stage has execution state, resume also includes it in
 `resume.context.execution_state` and highlights it as the current operational
 checkpoint. The ledger remains local to that stage and is not injected into

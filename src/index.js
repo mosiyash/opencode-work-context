@@ -23,3 +23,4 @@ export * from "./delivery-doctor.js";
 export * from "./protocol.js";
 export * from "./capability-profiles.js";
 export * from "./dependency-handoffs.js";
+export * from "./research.js";

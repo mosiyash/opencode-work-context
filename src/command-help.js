@@ -87,6 +87,10 @@ const TOPICS = Object.freeze({
   knowledge: Object.freeze([
     "Knowledge operations maintain the canonical durable workspace ledger. Add new durable findings, update changed entries, and supersede obsolete entries through structured tools only.",
   ]),
+  research: Object.freeze([
+    "Before delegating project-related research, prepare a session-bound receipt. After reviewing the report, close that exact receipt with one explicit disposition; never persist a subagent report automatically.",
+    "Prepare retrieves bounded active knowledge and reports technical drift. In block mode, create and no-durable-findings cannot close while retrieved knowledge needs review; update, confirm, supersede, or conflict must address it.",
+  ]),
 });
 
 const route = (selector, syntax, tool, topic = "basic") => Object.freeze({ selector, syntax, tool, topic });
@@ -152,6 +156,8 @@ export const WORK_CONTEXT_COMMAND_ROUTES = Object.freeze([
   route("knowledge add", 'knowledge add <workspace> "title" "text" [kind <kind>] [sources <source>...]', "work_context_add_knowledge", "knowledge"),
   route("knowledge update", "knowledge update <workspace> <knowledgeId> [title <title>] [kind <kind>] [status <status>] [text <text>] [sources <source>...] [replacement <replacement>]", "work_context_update_knowledge", "knowledge"),
   route("knowledge supersede", 'knowledge supersede <workspace> <knowledgeId> "replacement"', "work_context_supersede_knowledge", "knowledge"),
+  route("research prepare", 'research prepare [<workspace>] [<stage>] "task"', "work_context_prepare_research", "research"),
+  route("research close", 'research close [<workspace>] [<stage>] <receiptId> <disposition> "summary" [knowledge JSON]', "work_context_close_research", "research"),
   route("help", "help [command]", "work_context_help"),
 ]);
 

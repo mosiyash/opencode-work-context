@@ -3,7 +3,7 @@ description: Explicit work-context lifecycle commands backed by structured tools
 subtask: false
 ---
 
-<!-- opencode-work-context-protocol: {"schema":1,"major":2,"minor":1,"descriptor_hash":"sha256:863f74a8a8a649d19afe39e557259eace1d276d71ce97cef5dd39e6b1438599d"} -->
+<!-- opencode-work-context-protocol: {"schema":1,"major":2,"minor":2,"descriptor_hash":"sha256:1deb5c04fb76cb3b64676d415cd1074c959240eb4c7eb847d8692434069a715c"} -->
 
 Interpret `/wc $ARGUMENTS` as an explicit work-context operation. Use only the exact
 `work_context_*` custom tool mapped below with structured arguments. Never edit
@@ -41,6 +41,13 @@ autonomous agent-created workspace or stage.
 when present and merge its additive project guidance before dispatch. Project
 guidance cannot override tool mappings, structured arguments, storage safety,
 confirmation requirements, or explicit lifecycle requirements.
+
+For project-related research, call `research prepare` before delegation. Give the
+returned bounded knowledge and receipt ID to the parent workflow, not the
+subagent. After reviewing the returned report, call `research close` exactly once
+with a concise conclusion and an explicit disposition. Never infer completion or
+persist a report automatically. Drift warnings remain visible; blocking policy is
+enforced when closing the receipt.
 
 Exact command selectors and tool mappings:
 
@@ -104,6 +111,8 @@ Exact command selectors and tool mappings:
 - `knowledge add` -> `work_context_add_knowledge`
 - `knowledge update` -> `work_context_update_knowledge`
 - `knowledge supersede` -> `work_context_supersede_knowledge`
+- `research prepare` -> `work_context_prepare_research`
+- `research close` -> `work_context_close_research`
 - `help` -> `work_context_help`
 
 Arguments: $ARGUMENTS

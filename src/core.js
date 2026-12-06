@@ -19,6 +19,7 @@ import { isCommitAncestor, repositoryState, rollbackCommitRef } from "./git-cand
 import { enqueueIntegrationNotice } from "./integration-notices.js";
 import { DependencyHandoffStore } from "./dependency-handoffs.js";
 import { commandHelp } from "./command-help.js";
+import { ResearchStore, normalizeResearchSession } from "./research.js";
 
 const actor = (options) => options.actor || "OpenCode";
 const directDependents = (stages, sourceStage) => stages.filter((item) => item.depends_on.includes(sourceStage)).map((item) => item.stage).sort();
@@ -94,7 +95,7 @@ const assertCapabilityClassification = (value) => {
 const capabilityData = (storage, stage) => ({ mode: capabilityProfileMode(storage), ...(stage.execution_profile ? { execution_profile: stage.execution_profile } : {}), ...(stage.execution_depth ? { execution_depth: stage.execution_depth } : {}), ...(stage.execution_classification ? { execution_classification: stage.execution_classification } : {}), ...(stage.review_profile ? { review_profile: stage.review_profile } : {}) });
 const activeKnowledge = (records) => records
   .filter((record) => record.status === "active")
-  .map(({ id: knowledgeId, title, kind, text, sources }) => ({ id: knowledgeId, title, kind, text, sources }));
+  .map(({ id: knowledgeId, title, kind, text, sources, freshness }) => ({ id: knowledgeId, title, kind, text, sources, ...(freshness === "needs_review" ? { freshness } : {}) }));
 const body = (title, goal = "", prompt = "") => `# ${title}\n\n${goal ? `## Goal\n\n${goal}\n` : ""}${prompt ? `\n## Prompt\n\n${prompt}\n` : ""}`;
 const stageBody = (record, title, goal, prompt = record.data.prompt || "") => {
   const result = record.body.match(/\n## Result\s*\n[\s\S]*?(?=\n## (?:Reopen|Archive) History|$)/)?.[0] || "";
@@ -172,6 +173,7 @@ const mandatoryChecklistInstruction = (execution) => {
   return `\n\nMandatory startup per-item checklist: work only on Current (${current.text}). Do not begin a Queued item. After implementation, record verification, re-read effective commit mode, publish the exact Current patch, record publication when using a direct commit, then call complete-current before starting the next item. Native OpenCode Todos do not replace this ledger.`;
 };
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
+const researchLifecycleInstruction = `\n\nResearch knowledge policy:\n- Before delegating project-related research, call work_context_prepare_research with a concise task. Use the returned bounded knowledge and receipt as parent context; do not ask a subagent to persist its report.\n- After reviewing the report, call work_context_close_research exactly once with an explicit disposition: create, update, confirm, supersede, conflict, or no_durable_findings. Never infer task completion from idle events or persist raw reports.\n- Technical knowledge anchors are checked against current worktree bytes during preparation. needs_review is warning context; blocking enforcement applies only to closure and must be resolved through an explicit disposition.`;
 const assertOpenCodeSessionAvailable = (events, opencodeSessionId, workspace, stage) => {
   if (!opencodeSessionId) return;
   const affinity = openCodeSessionAffinity(events, opencodeSessionId);
@@ -490,6 +492,7 @@ export class WorkContext {
   candidates() { return new CandidateStore(this); }
   deliveries() { return new DeliveryStore(this); }
   handoffs() { return new DependencyHandoffStore(this.storage); }
+  research() { return new ResearchStore(this); }
 
   createCandidate(workspace, title, message = null, options = {}) {
     return this.transact("candidate-create", () => this.result(this.candidates().create(workspace, title, message, options), ["local:candidates"]));
@@ -706,7 +709,7 @@ export class WorkContext {
           },
            next_action: checklistRequired && !executionCurrent ? "initialize_execution" : hasPrompt ? confirmationRequired ? "await_confirmation" : "start_work" : "ask_questions",
            instruction: `${hasPrompt
-              ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${scopeDecisionInstruction}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${stage === "01" ? deliveryPlanningInstruction : ""}`
+               ? `${resumePresentationInstruction({ confirmationRequired })}\n\nSaved working prompt:\n${stageRecord.data.prompt}${scopeDecisionInstruction}${executionInstruction(execution)}${startupWorkflowInstruction(workflowPolicy)}${researchLifecycleInstruction}${stage === "01" ? deliveryPlanningInstruction : ""}`
               : `This stage has no non-empty prompt. Give the user a concise plain-language summary of the stage title and goal, then ask focused questions needed to define the intended outcome and scope. Do not inspect or modify application code yet. Do not report raw operation metadata or identifiers.${scopeDecisionInstruction}`}${commitModeInstruction(commitMode)}${checklistRequired ? mandatoryChecklistInstruction(execution) : ""}\n\nDo not invoke stage finish unless the user explicitly requests the lifecycle command. Automatic completion is permitted only when lifecycle.automatic_finish_allowed is true, which requires the exact AUTO_STAGE_FINISH: allowed line in this workspace's Planning-stage prompt.`,
         },
       }, [workspace, stage]);
@@ -1285,6 +1288,32 @@ export class WorkContext {
   supersedeKnowledge(workspace, knowledgeId, replacement = null) {
     if (replacement === knowledgeId) fail(ERROR_CODES.INVALID_ARGUMENT, "Knowledge cannot supersede itself");
     return this.updateKnowledge(workspace, knowledgeId, { status: "superseded", ...(replacement ? { replacement } : {}) });
+  }
+
+  prepareResearch(workspace, stage, sessionId, task) {
+    workspace = normalizeWorkspaceId(workspace); stage = normalizeStageId(stage); sessionId = normalizeResearchSession(sessionId);
+    return this.transact(`research-prepare-${workspace}-${stage}`, () => {
+      assertActive(this.storage.readEvents(), workspace, stage, sessionId);
+      const records = this.listKnowledge(workspace).data;
+      const result = this.research().prepare(workspace, stage, sessionId, task, records);
+      validateKnowledgeRecords(records);
+      atomicWrite(this.storage.knowledgeFile(workspace), renderKnowledge(records));
+      return this.result(result, [this.storage.knowledgeFile(workspace), this.storage.researchReceiptsFile()]);
+    });
+  }
+
+  closeResearch(workspace, stage, sessionId, input) {
+    workspace = normalizeWorkspaceId(workspace); stage = normalizeStageId(stage); sessionId = normalizeResearchSession(sessionId);
+    const closed = this.transact(`research-close-${workspace}-${stage}`, () => {
+      assertActive(this.storage.readEvents(), workspace, stage, sessionId);
+      const records = this.listKnowledge(workspace).data;
+      const result = this.research().close(workspace, stage, sessionId, input, records);
+      if (result.expired) return this.result(result, [this.storage.researchReceiptsFile()]);
+      atomicWrite(this.storage.knowledgeFile(workspace), renderKnowledge(records));
+      return this.result(result, [this.storage.knowledgeFile(workspace), this.storage.researchOutcomesFile(workspace), this.storage.researchReceiptsFile()]);
+    });
+    if (closed.data.expired) fail(ERROR_CODES.RESEARCH_RECEIPT_EXPIRED, "Research receipt has expired");
+    return closed;
   }
 
   linkIssue(workspace, url, stage = null) {

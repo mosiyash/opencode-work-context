@@ -159,7 +159,7 @@ export class FileStorage {
   constructor(projectRoot, config = {}) {
     this.projectRoot = projectRoot;
     const storage = config.storage || {};
-    this.config = { mode: "hybrid", root: ".work-context", personal_root: ".work-context/local", title: { issue_prefix: "short" }, tracker: { provider: null }, capability_profiles: { mode: "advisory" }, delivery: { secret_path_patterns: [] }, ...config, ...storage, title: { issue_prefix: "short", ...(config.title || {}) }, tracker: { provider: null, ...(config.tracker || {}) }, capability_profiles: { mode: "advisory", ...(config.capability_profiles || {}) }, delivery: { secret_path_patterns: [], ...(config.delivery || {}) } };
+    this.config = { mode: "hybrid", root: ".work-context", personal_root: ".work-context/local", title: { issue_prefix: "short" }, tracker: { provider: null }, capability_profiles: { mode: "advisory" }, delivery: { secret_path_patterns: [] }, knowledge: { drift_enforcement: "warn" }, ...config, ...storage, title: { issue_prefix: "short", ...(config.title || {}) }, tracker: { provider: null, ...(config.tracker || {}) }, capability_profiles: { mode: "advisory", ...(config.capability_profiles || {}) }, delivery: { secret_path_patterns: [], ...(config.delivery || {}) }, knowledge: { drift_enforcement: "warn", ...(config.knowledge || {}) } };
     this.config.delivery.secret_path_patterns = validateSecretPathPatterns(this.config.delivery.secret_path_patterns);
     this.root = path.resolve(projectRoot, this.config.root);
     this.personalRoot = path.resolve(projectRoot, this.config.personal_root);
@@ -177,6 +177,8 @@ export class FileStorage {
   stageFile(id, stage) { return path.join(this.workspaceDir(id), "stages", `${stage}.md`); }
   stageExecutionFile(id, stage) { return path.join(this.workspaceDir(id), "stages", `${stage}.execution.json`); }
   dependencyHandoffsFile(id) { return path.join(this.workspaceDir(id), "dependency-handoffs.json"); }
+  researchOutcomesFile(id) { return path.join(this.workspaceDir(id), "research-outcomes.jsonl"); }
+  researchReceiptsFile() { return path.join(this.personalRoot, "research-receipts.json"); }
   sessionFile() { return path.join(this.personalRoot, "sessions.jsonl"); }
   lockPath(name = "write") { return path.join(this.root, ".locks", `${name}.lock`); }
   readWorkspace(id) { const record = this.readCanonical(this.workspaceFile(id)); validateMetadata(record.data, "workspace", id); return record; }
@@ -329,7 +331,7 @@ export class FileStorage {
 
 export function loadConfig(projectRoot, configFile = path.resolve(projectRoot, ".work-context", "config.yaml")) {
   if (!fs.existsSync(configFile)) return {};
-  const data = Object.assign(Object.create(null), { storage: Object.create(null), title: Object.create(null), tracker: Object.create(null), notifications: Object.create(null), capability_profiles: Object.create(null), delivery: Object.create(null) });
+  const data = Object.assign(Object.create(null), { storage: Object.create(null), title: Object.create(null), tracker: Object.create(null), notifications: Object.create(null), capability_profiles: Object.create(null), delivery: Object.create(null), knowledge: Object.create(null) });
   let section = null;
   for (const line of fs.readFileSync(configFile, "utf8").split("\n")) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
@@ -337,9 +339,10 @@ export function loadConfig(projectRoot, configFile = path.resolve(projectRoot, "
     if (!match[1]) { section = match[3] ? null : match[2]; if (match[3]) data[match[2]] = scalarConfig(match[3]); else if (!data[match[2]] || typeof data[match[2]] !== "object") data[match[2]] = Object.create(null); continue; }
     if (section && data[section] && typeof data[section] === "object") data[section][match[2]] = scalarConfig(match[3]);
   }
-  if (Object.keys(data).some((key) => !["schema", "storage", "title", "tracker", "notifications", "capability_profiles", "delivery"].includes(key)) || Object.keys(data.storage).some((key) => !["mode", "root", "personal_root"].includes(key)) || Object.keys(data.title).some((key) => key !== "issue_prefix") || Object.keys(data.tracker).some((key) => key !== "provider") || !data.notifications || typeof data.notifications !== "object" || Array.isArray(data.notifications) || Object.keys(data.notifications).some((key) => key !== "desktop") || !data.capability_profiles || typeof data.capability_profiles !== "object" || Array.isArray(data.capability_profiles) || Object.keys(data.capability_profiles).some((key) => key !== "mode") || (data.capability_profiles.mode !== undefined && !["advisory", "off"].includes(data.capability_profiles.mode)) || !data.delivery || typeof data.delivery !== "object" || Array.isArray(data.delivery) || Object.keys(data.delivery).some((key) => key !== "secret_path_patterns") || data.schema !== 1 || !data.storage || !["personal", "shared-git", "hybrid"].includes(data.storage.mode) || typeof data.storage.root !== "string" || typeof data.storage.personal_root !== "string" || !data.title || !["none", "short", "full"].includes(data.title.issue_prefix) || !data.tracker || (data.tracker.provider !== null && typeof data.tracker.provider !== "string") || (data.notifications.desktop !== undefined && typeof data.notifications.desktop !== "boolean")) fail(ERROR_CODES.STORAGE_ERROR, "Invalid work-context config");
+  if (Object.keys(data).some((key) => !["schema", "storage", "title", "tracker", "notifications", "capability_profiles", "delivery", "knowledge"].includes(key)) || Object.keys(data.storage).some((key) => !["mode", "root", "personal_root"].includes(key)) || Object.keys(data.title).some((key) => key !== "issue_prefix") || Object.keys(data.tracker).some((key) => key !== "provider") || !data.notifications || typeof data.notifications !== "object" || Array.isArray(data.notifications) || Object.keys(data.notifications).some((key) => key !== "desktop") || !data.capability_profiles || typeof data.capability_profiles !== "object" || Array.isArray(data.capability_profiles) || Object.keys(data.capability_profiles).some((key) => key !== "mode") || (data.capability_profiles.mode !== undefined && !["advisory", "off"].includes(data.capability_profiles.mode)) || !data.delivery || typeof data.delivery !== "object" || Array.isArray(data.delivery) || Object.keys(data.delivery).some((key) => key !== "secret_path_patterns") || !data.knowledge || typeof data.knowledge !== "object" || Array.isArray(data.knowledge) || Object.keys(data.knowledge).some((key) => key !== "drift_enforcement") || (data.knowledge.drift_enforcement !== undefined && !["warn", "block"].includes(data.knowledge.drift_enforcement)) || data.schema !== 1 || !data.storage || !["personal", "shared-git", "hybrid"].includes(data.storage.mode) || typeof data.storage.root !== "string" || typeof data.storage.personal_root !== "string" || !data.title || !["none", "short", "full"].includes(data.title.issue_prefix) || !data.tracker || (data.tracker.provider !== null && typeof data.tracker.provider !== "string") || (data.notifications.desktop !== undefined && typeof data.notifications.desktop !== "boolean")) fail(ERROR_CODES.STORAGE_ERROR, "Invalid work-context config");
   data.capability_profiles.mode ||= "advisory";
   data.delivery.secret_path_patterns = validateSecretPathPatterns(data.delivery.secret_path_patterns || []);
+  data.knowledge.drift_enforcement ||= "warn";
   return data;
 }
 const scalarConfig = (value) => {
@@ -353,4 +356,4 @@ const scalarConfig = (value) => {
   }
   return value;
 };
-export const defaultConfig = () => `schema: 1\nstorage:\n  mode: hybrid\n  root: .work-context\n  personal_root: .work-context/local\ntitle:\n  issue_prefix: short\ntracker:\n  provider: null\nnotifications:\n  desktop: true\ndelivery:\n  secret_path_patterns: []\n`;
+export const defaultConfig = () => `schema: 1\nstorage:\n  mode: hybrid\n  root: .work-context\n  personal_root: .work-context/local\ntitle:\n  issue_prefix: short\ntracker:\n  provider: null\nnotifications:\n  desktop: true\ndelivery:\n  secret_path_patterns: []\nknowledge:\n  drift_enforcement: warn\n`;

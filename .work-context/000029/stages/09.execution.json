@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "09",
-  "revision": 7,
+  "revision": 9,
   "created_at": "2026-12-06T04:05:41.966Z",
-  "updated_at": "2026-12-06T08:48:31.119Z",
+  "updated_at": "2026-12-06T09:23:15.036Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -25,13 +25,13 @@
       {
         "id": "09016c31-a404-4173-a27a-7db6ebbb4a6e",
         "text": "Define capture, deduplication, provenance, freshness, and retrieval rules for durable project knowledge."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "d29889e7-e457-4615-b92b-056f3f3f656e",
         "text": "Design the smallest compatible integration and identify any architectural contract or ADR implications."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "9b7c4aa8-35d5-4be4-afb9-6da59116d45a",
         "text": "Implement the agreed integration with tests and authoritative documentation."
@@ -104,6 +104,18 @@
       {
         "id": "81aa99f3-cf46-4772-97b4-e106fac187c7",
         "text": "Documentation language check and targeted git diff whitespace validation passed."
+      },
+      {
+        "id": "6ebd01a1-02d0-4bb8-828c-5e6209105cd7",
+        "text": "Implemented parent-owned research prepare/close tools, session-bound receipts, canonical outcomes, backward-compatible knowledge metadata, deterministic retrieval and review candidates, path-digest drift, warn/block project policy, stable errors, command/tool/wrapper parity, and authoritative documentation."
+      },
+      {
+        "id": "cf757642-788c-4fe6-8216-de520a1b8632",
+        "text": "Independent deep implementation review reached SHIP after multiple hardening passes covering ledger corruption, path and symlink containment, receipt digest/session/replay/expiry validation, blocking semantics, confirm immutability, duplicates and conflicts, Git uncertainty, capacity reservations, canonical store validation, and writer/reader parity."
+      },
+      {
+        "id": "457091f1-791b-4724-9ddc-ab2dedb4ab29",
+        "text": "Full npm test passed with 427 tests passed and 2 skipped; repository language check passed for 443 files; git diff whitespace validation passed."
       }
     ]
   }

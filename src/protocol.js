@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 export const WORK_CONTEXT_PROTOCOL = Object.freeze({
   schema: 1,
   major: 2,
-  minor: 1,
+  minor: 2,
 });
 
 export const WORK_CONTEXT_PROTOCOL_DESCRIPTOR = Object.freeze({
@@ -13,7 +13,7 @@ export const WORK_CONTEXT_PROTOCOL_DESCRIPTOR = Object.freeze({
     major: WORK_CONTEXT_PROTOCOL.major,
     minor: WORK_CONTEXT_PROTOCOL.minor,
   }),
-  operations: Object.freeze(["delivery.doctor", "commit.acknowledge", "commit.inspect_all", "commit.all", "candidate.confirm_coverage", "commit_mode.workspace.set", "commit_mode.stage.set", "commit_mode.effective.read", "execution.complete_current", "stage.delegate", "dependency.add", "dependency.remove", "dependency.handoff.publish", "dependency.context.read", "help.scoped", "scope.narrowing.guidance"]),
+  operations: Object.freeze(["delivery.doctor", "commit.acknowledge", "commit.inspect_all", "commit.all", "candidate.confirm_coverage", "commit_mode.workspace.set", "commit_mode.stage.set", "commit_mode.effective.read", "execution.complete_current", "stage.delegate", "dependency.add", "dependency.remove", "dependency.handoff.publish", "dependency.context.read", "research.prepare", "research.close", "help.scoped", "scope.narrowing.guidance"]),
 });
 
 export const WORK_CONTEXT_PROTOCOL_DESCRIPTOR_BYTES = JSON.stringify(WORK_CONTEXT_PROTOCOL_DESCRIPTOR);
