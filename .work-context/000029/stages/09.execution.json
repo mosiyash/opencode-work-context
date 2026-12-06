@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "09",
-  "revision": 2,
+  "revision": 4,
   "created_at": "2026-12-06T04:05:41.966Z",
-  "updated_at": "2026-12-06T04:09:25.243Z",
+  "updated_at": "2026-12-06T08:34:06.020Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -17,12 +17,13 @@
         "text": "Cover the explore/research/scout workflow and its handoff into authoritative project knowledge without storing transient or speculative observations."
       }
     ],
-    "completed": [],
-    "remaining": [
+    "completed": [
       {
         "id": "c8aa048b-af05-4386-807f-a13dd4f5fc96",
         "text": "Map the existing explore/research/scout workflow and project knowledge mechanisms, then identify why reusable findings are not persisted or reused."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "09016c31-a404-4173-a27a-7db6ebbb4a6e",
         "text": "Define capture, deduplication, provenance, freshness, and retrieval rules for durable project knowledge."
@@ -56,6 +57,14 @@
       {
         "id": "404c0840-26e4-441d-8e28-d99bfd63f99e",
         "text": "Knowledge freshness must account for code drift: persisted findings need traceable evidence and a review path that can detect when relevant code changes without a corresponding knowledge update."
+      },
+      {
+        "id": "b7231727-8e92-47e1-a4f2-18978bc8c887",
+        "text": "The accepted base policy warns on code-to-knowledge drift by default, while project-level policy may make selected checks blocking."
+      },
+      {
+        "id": "13fb1cba-cdea-4762-b920-4198659bba7c",
+        "text": "Every project-related research task must close with an explicit durable knowledge outcome or a recorded no-durable-finding reason; silent loss at the Task boundary is not acceptable."
       }
     ],
     "blockers": [],
@@ -67,6 +76,10 @@
       {
         "id": "2da8fb7d-12b1-498d-a5b4-c3bfc0961b89",
         "text": "Checked authoritative OpenCode documentation and plugin API sources; no stable documented hook provides an authoritative completed-subagent report suitable for automatic persistence."
+      },
+      {
+        "id": "ceda5be1-a80a-416b-9910-76bb8dc4e1c5",
+        "text": "The user confirmed warning-by-default drift enforcement with project-level blocking overrides."
       }
     ]
   }
