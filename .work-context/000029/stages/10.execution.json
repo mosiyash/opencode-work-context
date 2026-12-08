@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "10",
-  "revision": 5,
+  "revision": 6,
   "created_at": "2026-12-08T14:19:40.571Z",
-  "updated_at": "2026-12-08T15:13:06.538Z",
+  "updated_at": "2026-12-08T15:17:42.162Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -17,14 +17,13 @@
       {
         "id": "1fddf97b-55ae-4c03-b3c0-ad2c8ae61331",
         "text": "Current: produce an evidence-based verdict and requested nine-part analysis of per_item publication semantics."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "1d684f57-42de-4583-b963-e53f5d694d56",
         "text": "Implement and document durable completion commits for mandatory per_item Current transitions, with regression coverage and compatibility handling."
       }
     ],
+    "remaining": [],
     "decisions": [
       {
         "id": "9c2a4fd1-2105-4a55-b655-69414671ea66",
