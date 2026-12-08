@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "10",
-  "revision": 8,
+  "revision": 9,
   "created_at": "2026-12-08T14:19:40.571Z",
-  "updated_at": "2026-12-08T19:52:42.345Z",
+  "updated_at": "2026-12-08T20:02:45.856Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -88,6 +88,14 @@
       {
         "id": "0725b0e9-07c1-4f7d-a031-1bad2f304bed",
         "text": "Post-fix release verification passed: npm test (435 tests, 433 passed, 2 skipped), npm run test:tui (115 passed), npm run check:language (447 files), npm pack --dry-run for opencode-work-context@0.19.1, and git diff --check."
+      },
+      {
+        "id": "2e69d5ef-8424-424d-8af8-2aca2f792656",
+        "text": "Pushed main commit f00779a and immutable tag v0.19.1; GitHub Actions release run 48147406143 completed successfully using trusted npm publishing."
+      },
+      {
+        "id": "b41044db-62d0-427f-9507-5080c4ad9eb1",
+        "text": "Verified directly against the npm registry packument that opencode-work-context@0.19.1 is available and dist-tags.latest is 0.19.1."
       }
     ]
   }
