@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "10",
-  "revision": 6,
+  "revision": 8,
   "created_at": "2026-12-08T14:19:40.571Z",
-  "updated_at": "2026-12-08T15:17:42.162Z",
+  "updated_at": "2026-12-08T19:52:42.345Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -23,7 +23,12 @@
         "text": "Implement and document durable completion commits for mandatory per_item Current transitions, with regression coverage and compatibility handling."
       }
     ],
-    "remaining": [],
+    "remaining": [
+      {
+        "id": "99fcb0d1-f6d5-45da-be33-9a53cbdf822f",
+        "text": "Publish patch release 0.19.1 through the trusted GitHub Actions workflow, verify npm latest, and report exact upgrade commands."
+      }
+    ],
     "decisions": [
       {
         "id": "9c2a4fd1-2105-4a55-b655-69414671ea66",
@@ -44,6 +49,14 @@
       {
         "id": "45c66c11-a6e5-4594-a0e4-c59fb3ce0c59",
         "text": "Reject active Git operations and unresolved indexes, guard the ordinary index across final safety/ref publication, and keep manual, standard, and Planning completion ledger-only without the candidate Git lock."
+      },
+      {
+        "id": "7cdc7100-e0c5-4e3f-afe6-53ddf3a9feee",
+        "text": "Release the durable per-item completion commit change as patch version 0.19.1."
+      },
+      {
+        "id": "11d1c8a2-7843-4f75-a37d-737d74294cff",
+        "text": "Include the agent-feedback fix in 0.19.1: after complete-current promotes a queued item, guidance now requires continuing the promoted Current in the same turn unless a blocker, explicit handoff, or completed user request requires stopping."
       }
     ],
     "blockers": [],
@@ -71,6 +84,10 @@
       {
         "id": "fff988f6-0b58-4225-b688-909a5cd075b4",
         "text": "npm run check:language passed for 447 repository files; git diff --check passed."
+      },
+      {
+        "id": "0725b0e9-07c1-4f7d-a031-1bad2f304bed",
+        "text": "Post-fix release verification passed: npm test (435 tests, 433 passed, 2 skipped), npm run test:tui (115 passed), npm run check:language (447 files), npm pack --dry-run for opencode-work-context@0.19.1, and git diff --check."
       }
     ]
   }

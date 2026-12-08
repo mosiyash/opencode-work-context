@@ -55,6 +55,7 @@ const TOPICS = Object.freeze({
     "Execution state uses stable item IDs, with Current as the first remaining item and Queued as the ordered remainder. Work only on Current unless the user explicitly requests batching.",
     "Record a confirmed full-scope choice or accepted narrowed outcome in decisions. For narrowing, retain the original prompt and use scope plus decisions for the current outcome and non-goals before creating confirmed deferred stages.",
     "After meaningful Current completion, read the latest revision and call complete-current. It moves only Current to Completed and never finishes the stage; mandatory startup per_item mode also publishes the exact resulting execution ledger as a metadata-only completion commit.",
+    "A successful complete-current promotes the next Queued item to Current. Continue that promoted Current immediately in the same turn unless a blocker, explicit handoff, or completed user request requires stopping; complete-current is not a stop boundary.",
   ]),
   resume: Object.freeze([
     "Resume never rebinds a native OpenCode session. The earliest stage affinity is permanent; a different stage requires a separate OpenCode session, and repeated resume of the active association returns ACTIVE_SESSION_EXISTS.",

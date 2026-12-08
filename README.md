@@ -353,6 +353,11 @@ this policy throughout the associated session, and `complete-current` requires
 publication evidence bound to the exact Current item. Planning remains a
 coordination surface rather than a per-item publication gate.
 
+Successful `complete-current` promotes the next Queued item to Current. The agent
+continues that promoted Current immediately in the same turn unless a blocker,
+explicit handoff, or completion of the user's request requires stopping. The
+operation is a publication boundary, not a generic stop boundary.
+
 In startup mode, the agent first inspects pending candidates related to the
 current stage and assesses direct publication. Only a ready `exact` candidate
 explicitly related to the current stage may substitute when direct publication

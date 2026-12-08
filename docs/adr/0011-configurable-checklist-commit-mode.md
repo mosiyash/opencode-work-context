@@ -51,7 +51,9 @@ the effective commit mode is `per_item`, the checklist workflow is mandatory:
    mode, and execution identity before promoting the next item. Completion
    consumes the receipt, so one publication cannot satisfy multiple items.
 6. The next Current does not begin until the previous Current is published and
-   completed.
+   completed. Once promoted, it continues immediately in the same turn unless a
+   blocker, explicit handoff, or completed user request requires stopping;
+   `complete_current` is not itself a stop boundary.
 
 The OpenCode system transform repeats a compact version of this policy before
 model requests for an associated stage. Resume remains the full durable source
