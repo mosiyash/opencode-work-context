@@ -325,7 +325,7 @@ Legacy schema-1 workspace and stage records without `commit_mode` remain
 readable as `manual`; reads do not migrate them. The effective mode and whether
 it comes from the workspace or stage are returned on resume.
 
-`per_item` is persistent authorization, not an implicit Git side effect. Before
+`per_item` is persistent authorization for the work publication boundary. Before
 each direct commit or candidate fallback, the agent must read the effective mode
 again and proceed only while it returns `per_item`. This is an agent-policy
 preflight, not atomic Git enforcement. Before completing Current, the agent must
@@ -334,6 +334,15 @@ direct commit. Candidate publication remains separate. After a direct commit,
 `commited <SHA>` validates current HEAD and records publication against the exact
 Current item. A committed exact candidate related only to the stage records the
 same evidence automatically.
+
+Mandatory startup per-item completion uses two explicit commits. The first is
+the work publication described above. After validating that publication,
+`complete-current` moves Current to Completed and creates a second metadata-only
+commit containing only the resulting stage execution ledger. The completion
+commit records trailers for the item, resulting execution revision, and work
+publication commit. It uses an isolated index and preserves unrelated staged,
+unstaged, and untracked work. Its result reports the completion commit and the
+best-effort synchronization status for the owned execution-file index entry.
 
 For a non-Planning working stage, `startup` plus effective `per_item` mode makes
 the execution ledger mandatory. The agent must establish Current before changing
@@ -354,8 +363,10 @@ merge conflict, failed verification, or incoherent boundary remains a blocker
 and Current must not be completed. This policy never authorizes unrelated
 changes.
 
-`complete-current` remains an atomic ledger-only operation: it never runs Git
-or creates a commit itself.
+Outside the mandatory startup `per_item` combination, `complete-current` remains
+ledger-only. In mandatory mode it succeeds only after the metadata-only
+completion commit is reachable, so the final item cannot remain completed only
+in the worktree.
 After completing Current, read the latest revision and use `complete-current` to
 move it to Completed and promote the next Queued item. Update the ledger at
 meaningful boundaries, not after every edit. Checklist state never completes a

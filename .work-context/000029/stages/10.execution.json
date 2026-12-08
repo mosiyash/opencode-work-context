@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "10",
-  "revision": 3,
+  "revision": 5,
   "created_at": "2026-12-08T14:19:40.571Z",
-  "updated_at": "2026-12-08T14:36:38.701Z",
+  "updated_at": "2026-12-08T15:13:06.538Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -13,12 +13,13 @@
         "text": "Analyze and implement the two-commit per_item model: a work publication commit followed by an explicit metadata-only completion commit that durably records the Current-to-Completed transition."
       }
     ],
-    "completed": [],
-    "remaining": [
+    "completed": [
       {
         "id": "1fddf97b-55ae-4c03-b3c0-ad2c8ae61331",
         "text": "Current: produce an evidence-based verdict and requested nine-part analysis of per_item publication semantics."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "1d684f57-42de-4583-b963-e53f5d694d56",
         "text": "Implement and document durable completion commits for mandatory per_item Current transitions, with regression coverage and compatibility handling."
@@ -36,6 +37,14 @@
       {
         "id": "1788dbcf-76ea-4214-b0f8-199450a33f8b",
         "text": "The user selected the two-commit model: retain the work publication commit and create an explicit metadata-only completion commit before reporting Current as completed."
+      },
+      {
+        "id": "1d516b5f-d115-4b56-ac23-17799b277cf5",
+        "text": "Use a durable completion-publication recovery marker plus in-lock Git ref compensation so process termination or post-publication failure cannot restore a stale Current ledger over a reachable completion commit."
+      },
+      {
+        "id": "45c66c11-a6e5-4594-a0e4-c59fb3ce0c59",
+        "text": "Reject active Git operations and unresolved indexes, guard the ordinary index across final safety/ref publication, and keep manual, standard, and Planning completion ledger-only without the candidate Git lock."
       }
     ],
     "blockers": [],
@@ -47,6 +56,22 @@
       {
         "id": "0e8b852d-c684-4776-9dbe-f599affda3b7",
         "text": "Ran node --test test/candidates.test.js test/git-acknowledgement.test.js test/stage-execution.test.js test/stages-tui.test.js: 165 tests, 163 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "aa5dcbd6-2e11-4f02-a916-efa4ec9f6f9f",
+        "text": "Independent deep review identified active-Git-operation, crash-recovery, compensation-race, and ledger-only lock risks; all were fixed and re-review found no blocking correctness or security issues."
+      },
+      {
+        "id": "bafeb416-49a5-444c-9258-8785e402f108",
+        "text": "Focused completion suites passed: 65 tests, 0 failures."
+      },
+      {
+        "id": "9adece8a-1c56-4414-a64e-143751727947",
+        "text": "Full npm test passed: 435 tests, 433 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "fff988f6-0b58-4225-b688-909a5cd075b4",
+        "text": "npm run check:language passed for 447 repository files; git diff --check passed."
       }
     ]
   }

@@ -192,6 +192,20 @@ test("complete Current is atomic, revision-safe, and promotes queued work in ord
   } finally { removeRoot(root); }
 });
 
+test("ledger-only completion does not depend on the candidate Git lock", () => {
+  const root = makeRoot();
+  try {
+    const context = WorkContext.open(root, { actor: "test", sessionId: "planning" });
+    context.createWorkspace("Manual completion", { workspace: "999939", sessionId: "planning" });
+    const execution = context.replaceStageExecution("999939", "01", "planning", 0, state({ remaining: ["Finish planning"] })).data;
+    fs.mkdirSync(path.join(root, ".work-context", ".locks", "candidate-git.lock"));
+
+    const completed = context.completeCurrentExecution("999939", "01", "planning", execution.revision).data;
+    assert.equal(completed.current, null);
+    assert.deepEqual(completed.completed, ["Finish planning"]);
+  } finally { removeRoot(root); }
+});
+
 test("structured execution items distinguish duplicate text and preserve identity when reworded", () => {
   const root = makeRoot();
   try {

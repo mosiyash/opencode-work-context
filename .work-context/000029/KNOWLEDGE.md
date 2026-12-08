@@ -69,9 +69,25 @@ Every completed research task about the project must close through one explicit 
 - Sources: ["docs/adr/0011-configurable-checklist-commit-mode.md","docs/adr/0007-stage-execution-ledger.md","docs/adr/0012-confirmed-integration-candidate-coverage.md","src/core.js","src/candidates.js","src/git-acknowledgement.js","plugin/stages-tui.js","test/candidates.test.js","test/git-acknowledgement.test.js","test/stage-execution.test.js","test/stages-tui.test.js"]
 - Scope: startup workspaces, non-Planning stages, effective per_item mode
 - Technical: Observed in repository version 0.19.0. Core sequence is implemented by CandidateStore.exactPublicationEntry/publicationForCurrent and WorkContext.completeCurrentExecution.
-- Freshness: current
+- Freshness: needs_review
 - Observed Revision: 59c0fe5cf7ae49a7f34895c42a71e0f13a585fea
 - Anchors: [{"path":"docs/adr/0011-configurable-checklist-commit-mode.md","digest":"8d349d9cdc2b83ccdc0a41736437a62ad4da7be258b17e6f094f0d2c1f9b8584"},{"path":"plugin/stages-tui.js","digest":"031f687fad823db12be98f413ed38891a9030322ae32a6d95f880828a0cefb52"},{"path":"src/candidates.js","digest":"62941a9ddf6401ff9795315fb4b41d0e4a564b05ab168a8a4dd62cc52c9fd4f1"},{"path":"src/core.js","digest":"459a0cb8d2e4e523d8b6791a6e2028e7558642a33334acec33e85e1a1727240a"}]
 - Invalidation Triggers: ["completeCurrentExecution begins creating or amending Git commits","publication metadata schema changes to bind a post-completion revision","a final-item publication/finalization transaction is introduced","ADR-0011 changes the per_item invariant"]
 
 In startup workspaces with effective per_item mode, publication evidence is bound to the exact Current item ID and the execution revision before completion. Ready candidates are not evidence; committed exact candidates, confirmed committed integration coverage, or an acknowledged current-HEAD direct commit are evidence. completeCurrentExecution validates matching evidence and commit reachability, then writes revision N+1 with Current moved to Completed; it performs no Git mutation. Therefore the publication commit may contain revision N with the item still Remaining, while the runtime ledger and TUI show revision N+1 as completed. No final-item special case ensures revision N+1 reaches Git, and existing tests do not assert post-completion Git cleanliness or durable final completion. This conforms to the accepted ADR but is a contract-level durability gap if per_item is expected to guarantee a commit containing each completed state.
+
+## KC-0008: Implemented durable per-item completion commit model
+
+- Kind: decision
+- Status: active
+- Created: 2026-12-08T14:45:25.603Z
+- Updated: 2026-12-08T15:11:18.813Z
+- Sources: ["src/core.js","src/git-candidates.js","src/storage.js","src/errors.js","src/command-help.js","src/tool-definitions.js","docs/adr/0015-durable-per-item-completion-commits.md","test/candidates.test.js","test/git-acknowledgement.test.js","test/candidate-coverage.test.js","test/stage-execution.test.js"]
+- Scope: mandatory startup non-Planning stages with effective per_item mode
+- Technical: Completion uses candidate-git then write lock for mandatory mode, isolated patch capture/commit-tree/ref CAS, a completion-publication recovery marker, in-lock transaction compensation, and path-scoped best-effort ordinary-index synchronization.
+- Freshness: current
+- Observed Revision: 5352768e2191d93d5586357bafca25c4709ef0b7
+- Anchors: [{"path":"docs/adr/0015-durable-per-item-completion-commits.md","digest":"b0ad54e528a30055478eccb9309d5562b65e4945b7d8d0beccb81fdffc23c4ba"},{"path":"src/core.js","digest":"28ca55b20e04626ce2f954f2c6536d4f4f83b52ecd2245af0340e888390a0022"},{"path":"src/git-candidates.js","digest":"771ff6be80188bddb2a33fdc5dd211caa2aeef56868d1baa5b05697fec45fbee"},{"path":"src/storage.js","digest":"0b84a611fa18d8d02e2af05f491d8e0a0d24ad5e1fdcc42db1d32b7d1b519951"}]
+- Invalidation Triggers: ["the user selects a one-commit prepare/finalize protocol","completeCurrentExecution stops owning completion durability","candidate Git primitives, recovery marker, or lock ordering change materially"]
+
+Mandatory startup per_item completion uses two commits. The existing work publication commit remains evidence for Current at revision N. completeCurrentExecution writes revision N+1 and publishes a second isolated-index metadata-only commit containing only the stage execution ledger. The completion commit trailers identify workspace/stage, item, resulting revision, and work publication commit. Active Git operations and unresolved indexes are rejected; an ordinary-index guard narrows the final safety/ref-CAS race. A durable recovery marker reconciles process termination after ref publication, and rollback or preserve compensation runs while the storage write lock remains held. Manual mode, standard workspaces, and Planning remain ledger-only and do not acquire the candidate Git lock. Focused regression tests cover direct, exact-candidate, integration, final-item, unrelated index/worktree preservation, ref races, post-publication failures, unsafe Git state, crash recovery, and ledger-only lock compatibility.

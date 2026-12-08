@@ -86,6 +86,12 @@ test("an exact stage candidate records publication for one startup per-item Curr
     assert.deepEqual(committed.publication, { schema: 1, stage: "02", current_item_id: execution.current.id, execution_revision: execution.revision });
     const completed = context.completeCurrentExecution("999901", "02", "implementation", execution.revision).data;
     assert.equal(completed.completed[0], "Change app");
+    assert.equal(completed.current, null);
+    assert.equal(completed.completion_commit.previous_head, committed.commit_hash);
+    assert.equal(completed.completion_commit.publication_commit, committed.commit_hash);
+    assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), completed.completion_commit.commit);
+    assert.equal(git(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]).trim(), ".work-context/999901/stages/02.execution.json");
+    assert.equal(git(root, ["status", "--short", "--", ".work-context/999901/stages/02.execution.json"]), "");
   } finally { cleanup(root); }
 });
 

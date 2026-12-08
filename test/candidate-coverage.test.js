@@ -173,6 +173,11 @@ test("committed coverage is durable without advancing execution and clears after
     context.completeCurrentExecution("999901", "01", "stage-one-next", before.revision);
     assert.equal(context.candidates().committedCoverageProjection("999901").by_stage["01"], undefined);
     assert.equal(context.candidates().committedCoverageProjection("999901").by_stage["02"].items[0].candidate, candidate);
+    const completed = context.completeCurrentExecution("999901", "02", "stage-two", 1).data;
+    assert.equal(completed.completion_commit.publication_commit, committed.commit_hash);
+    assert.equal(git(root, ["rev-parse", "HEAD"]), completed.completion_commit.commit);
+    assert.equal(git(root, ["rev-parse", "HEAD^"]), committed.commit_hash);
+    assert.equal(context.candidates().committedCoverageProjection("999901").by_stage["02"], undefined);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

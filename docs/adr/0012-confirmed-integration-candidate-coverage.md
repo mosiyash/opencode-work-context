@@ -29,7 +29,9 @@ terminal stage fails with `CANDIDATE_COVERAGE_STALE`; the candidate remains read
 and no commit is made. On success, the committed candidate stores the durable
 coverage and commit SHA. Publication never advances execution state or stage
 lifecycle. Each covered stage verifies the remaining integration result and
-completes its own Current item separately.
+completes its own Current item separately. Under ADR-0015, each mandatory
+working-stage completion publishes its own metadata-only execution commit; the
+shared integration commit remains the work publication named by that completion.
 
 Committed coverage is projected only while its exact Current item remains
 current. An already-active, unambiguous native session receives one bounded

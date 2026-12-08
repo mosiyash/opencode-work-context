@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { FileStorage, atomicWrite, withLock, defaultConfig, loadConfig } from "./storage.js";
-import { ERROR_CODES, fail } from "./errors.js";
+import { ERROR_CODES, WorkContextError, fail } from "./errors.js";
 import { event, reduceSessions, activeSession, assertActive, nativeSessionId, openCodeSessionAffinity } from "./sessions.js";
 import { diagnoseSessionAssociations } from "./session-diagnostics.js";
 import { generateProjections, renderSessions } from "./projections.js";
@@ -15,13 +15,58 @@ import { doctorDelivery as runDeliveryDoctor } from "./delivery-doctor.js";
 import { applyExecutionItemPatch, applyExecutionTextPatchItems, assertExecutionSize, EXECUTION_SECTIONS, executionInputUsesItems, executionItems, executionItemsFromState, executionPatchUsesItems, executionReadModel, executionSchemaFor, normalizeExecutionItemState, normalizeExecutionState } from "./stage-execution.js";
 import { CAPABILITY_CLASSIFICATIONS, CAPABILITY_DEPTHS, CAPABILITY_PROFILES, capabilityProfileMode, capabilityRecommendations, configureCapabilityMappings, readCapabilityMappings, resetCapabilityMappings, validateCapabilityMappings } from "./capability-profiles.js";
 import { acknowledgeGitCommit, gitPublicationReceipt, initializeGitCheckpoint } from "./git-acknowledgement.js";
-import { isCommitAncestor, repositoryState, rollbackCommitRef } from "./git-candidates.js";
+import { acquireGitIndexGuard, capturePaths, commitPatch, gitPublicationSafety, isCommitAncestor, isCommitReachableFromRef, repositoryState, rollbackCommitRef, syncIndexPaths } from "./git-candidates.js";
 import { enqueueIntegrationNotice } from "./integration-notices.js";
 import { DependencyHandoffStore } from "./dependency-handoffs.js";
 import { commandHelp } from "./command-help.js";
 import { ResearchStore, normalizeResearchSession } from "./research.js";
 
 const actor = (options) => options.actor || "OpenCode";
+const completionGitErrorCodes = new Set([
+  ERROR_CODES.GIT_UNAVAILABLE,
+  ERROR_CODES.NOT_GIT_REPOSITORY,
+  ERROR_CODES.CANDIDATE_INVALID_PATCH,
+  ERROR_CODES.CANDIDATE_UNSUPPORTED,
+  ERROR_CODES.CANDIDATE_STALE_BASE,
+  ERROR_CODES.CANDIDATE_CONFLICT,
+  ERROR_CODES.CANDIDATE_DETACHED_HEAD,
+  ERROR_CODES.CANDIDATE_COMMIT_FAILED,
+]);
+const completionGitError = (error) => {
+  if (error?.code === ERROR_CODES.CANDIDATE_REF_RACE) {
+    return new WorkContextError(ERROR_CODES.EXECUTION_COMPLETION_REF_RACE, "Branch changed while publishing the Current completion commit", { cause: error.code, ...error.details });
+  }
+  if (completionGitErrorCodes.has(error?.code)) {
+    return new WorkContextError(ERROR_CODES.EXECUTION_COMPLETION_COMMIT_FAILED, "Cannot publish the Current completion commit", { cause: error.code, ...error.details });
+  }
+  return error;
+};
+const completionCommitMessage = ({ workspace, stage, currentItem, executionRevision, publicationCommit }) => [
+  `Complete work-context Current ${workspace}/${stage}`,
+  "",
+  `Work-Context-Item: ${currentItem.id}`,
+  `Work-Context-Execution-Revision: ${executionRevision}`,
+  `Work-Context-Publication: ${publicationCommit}`,
+].join("\n");
+const completionGitLockRequired = "INTERNAL_EXECUTION_COMPLETION_GIT_LOCK_REQUIRED";
+const completionPublicationFile = (storage) => path.join(storage.personalRoot, "completion-publication.json");
+const writeCompletionPublication = (storage, value) => atomicWrite(completionPublicationFile(storage), `${JSON.stringify(value, null, 2)}\n`);
+const clearCompletionPublication = (storage) => fs.rmSync(completionPublicationFile(storage), { force: true });
+const readCompletionPublication = (storage) => {
+  const file = completionPublicationFile(storage);
+  if (!fs.existsSync(file)) return null;
+  let value;
+  try { value = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch { fail(ERROR_CODES.STORAGE_ERROR, "Invalid completion publication recovery record"); }
+  if (!value || value.schema !== 1 || typeof value.workspace !== "string" || !/^\d{6}$/.test(value.workspace)
+    || typeof value.stage !== "string" || !/^\d{2}$/.test(value.stage)
+    || !value.publication || typeof value.publication.commit !== "string" || !/^[0-9a-f]{40,64}$/.test(value.publication.commit)
+    || typeof value.publication.branch !== "string" || !value.publication.branch.startsWith("refs/heads/")
+    || !value.record || value.record.workspace !== value.workspace || value.record.stage !== value.stage) {
+    fail(ERROR_CODES.STORAGE_ERROR, "Invalid completion publication recovery record");
+  }
+  return value;
+};
 const directDependents = (stages, sourceStage) => stages.filter((item) => item.depends_on.includes(sourceStage)).map((item) => item.stage).sort();
 const dependencyEpochs = (stage, timestamp) => ({
   ...Object.fromEntries((stage.depends_on || []).map((dependency) => [dependency, { generation: 1, added_at: stage.created_at || timestamp }])),
@@ -164,13 +209,13 @@ const executionInstruction = (record) => {
 };
 const commitModeInstruction = (commitMode) => {
   if (commitMode.mode !== "per_item") return "";
-  return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it, then call work_context_acknowledge_commit to bind publication to Current before complete-current. Candidate publication remains separate. A committed exact candidate related only to this stage records the same Current-bound evidence automatically. A committed integration candidate is a narrow substitute only when explicit durable coverage still names this exact Current item; do not publish it again. Ordinary integration relations are traceability-only. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
+  return `\n\nChecklist commit policy: per_item (${commitMode.source}). This is persistent authorization to publish an explicit, coherent Current-item patch; it never authorizes unrelated changes. Immediately before each direct commit or candidate fallback, call work_context_read_effective_commit_mode and proceed only if it still returns per_item. Before completing Current, define its explicit patch boundary and run relevant verification. When a direct commit is safe, create it, then call work_context_acknowledge_commit to bind publication to Current before complete-current. Candidate publication remains separate. A committed exact candidate related only to this stage records the same Current-bound evidence automatically. A committed integration candidate is a narrow substitute only when explicit durable coverage still names this exact Current item; do not publish it again. Ordinary integration relations are traceability-only. In mandatory startup per-item mode, complete-current publishes a second metadata-only commit containing the resulting execution revision; it never includes unrelated paths. A true patch or merge conflict, failed verification, or incoherent boundary is a blocker: record it and do not complete Current.`;
 };
 const mandatoryChecklist = (workspaceRecord, stage, commitMode) => stage !== "01" && workspaceMode(workspaceRecord) === "startup" && commitMode.mode === "per_item";
 const mandatoryChecklistInstruction = (execution) => {
   const current = execution ? executionReadModel(execution).current : null;
   if (!current) return `\n\nMandatory startup per-item checklist: no Current item exists. Do not inspect or modify application code. First create or repair the authoritative work-context execution ledger with one bounded Current item and ordered Queued items. Native OpenCode Todos do not replace this ledger.`;
-  return `\n\nMandatory startup per-item checklist: work only on Current (${current.text}). Do not begin a Queued item. After implementation, record verification, re-read effective commit mode, publish the exact Current patch, record publication when using a direct commit, then call complete-current before starting the next item. Native OpenCode Todos do not replace this ledger.`;
+  return `\n\nMandatory startup per-item checklist: work only on Current (${current.text}). Do not begin a Queued item. After implementation, record verification, re-read effective commit mode, publish the exact Current patch, record publication when using a direct commit, then call complete-current to publish the metadata-only completion commit before starting the next item. Native OpenCode Todos do not replace this ledger.`;
 };
 const deliveryPlanningInstruction = `\n\nDelivery planning policy:\n- When the user asks how to deploy, treat this as workspace-level delivery planning across all relevant committed changes, not as ownership by the current stage.\n- Inspect the exact commit range and the repository's own deployment documentation, scripts, infrastructure, migrations, container definitions, configuration examples, and CI before proposing commands.\n- Produce an ordered plan covering prerequisites, deployment, verification, rollback, and unresolved blockers. Ask one focused question when the target environment or baseline is genuinely ambiguous.\n- Never persist secret values. Mention only required secret or configuration names.\n- Never mark delivery from a successful commit or push alone. Use explicit delivery confirmation only after the user confirms that the target environment was updated successfully.`;
 const researchLifecycleInstruction = `\n\nResearch knowledge policy:\n- Before delegating project-related research, call work_context_prepare_research with a concise task. Use the returned bounded knowledge and receipt as parent context; do not ask a subagent to persist its report.\n- After reviewing the report, call work_context_close_research exactly once with an explicit disposition: create, update, confirm, supersede, conflict, or no_durable_findings. Never infer task completion from idle events or persist raw reports.\n- Technical knowledge anchors are checked against current worktree bytes during preparation. needs_review is warning context; blocking enforcement applies only to closure and must be resolved through an explicit disposition.`;
@@ -243,17 +288,30 @@ export class WorkContext {
     atomicWrite(path.join(this.storage.personalRoot, "SESSIONS.md"), renderSessions(reduceSessions(this.storage.readEvents())));
   }
 
-  transact(name, fn) {
+  transact(name, fn, options = {}) {
     // All mutating operations update the shared sessions.jsonl, so they need one lock.
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("write"), () => {
       this.storage.assertNoSymlinks();
-      this.storage.recoverTransaction();
+      const pendingCompletion = readCompletionPublication(this.storage);
+      if (pendingCompletion) {
+        const reachable = isCommitReachableFromRef(this.storage.projectRoot, pendingCompletion.publication.commit, pendingCompletion.publication.branch);
+        this.storage.recoverTransaction();
+        if (reachable) this.storage.writeStageExecution(pendingCompletion.workspace, pendingCompletion.stage, pendingCompletion.record);
+        clearCompletionPublication(this.storage);
+      } else this.storage.recoverTransaction();
       this.storage.assertNoSymlinks();
       const snapshot = this.storage.snapshot();
       this.storage.writeTransaction(snapshot);
       try { const result = fn(); this.storage.clearTransaction(); return result; }
-      catch (error) { this.storage.restore(snapshot); this.storage.clearTransaction(); throw error; }
+      catch (error) {
+        let resolution;
+        try { resolution = options.onFailure?.(error); }
+        catch (resolutionError) { this.storage.restore(snapshot); this.storage.clearTransaction(); throw resolutionError; }
+        if (!resolution?.preserve) this.storage.restore(snapshot);
+        this.storage.clearTransaction();
+        throw resolution?.error || error;
+      }
     }, { session: this.options.sessionId, owner: actor(this.options) });
   }
 
@@ -1157,42 +1215,132 @@ export class WorkContext {
     });
   }
 
-  completeCurrentExecution(workspace, stage, sessionId, expectedRevision) {
+  completeCurrentExecution(workspace, stage, sessionId, expectedRevision, options = {}) {
     workspace = normalizeWorkspaceId(workspace);
     stage = normalizeStageId(stage);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 0) fail(ERROR_CODES.INVALID_ARGUMENT, "expectedRevision must be a non-negative integer");
-    return this.transact(`stage-execution-${workspace}-${stage}`, () => {
-      const stageRecord = this.storage.readStage(workspace, stage);
-      if (!["planned", "in_progress"].includes(stageRecord.data.status)) fail(ERROR_CODES.INVALID_STATE, "Execution state can only change for an actionable stage", { status: stageRecord.data.status });
-      assertActive(this.storage.readEvents(), workspace, stage, sessionId);
-      const current = this.storage.readStageExecution(workspace, stage);
-      const revision = current?.revision || 0;
-      if (revision !== expectedRevision) fail(ERROR_CODES.EXECUTION_REVISION_CONFLICT, "Stage execution state changed since it was read", { expectedRevision, actualRevision: revision });
-      const items = current && executionItems(current);
-      const currentItem = items?.remaining.shift();
-      if (!currentItem) fail(ERROR_CODES.INVALID_STATE, "No current execution item to complete");
-      const workspaceRecord = this.storage.readWorkspace(workspace).data;
-      const commitMode = effectiveCommitMode(workspaceRecord, stageRecord.data);
-      if (mandatoryChecklist(workspaceRecord, stage, commitMode)) {
-        const candidatePublication = this.candidates().publicationForCurrent(workspace, stage, currentItem.id, revision);
-        const directPublication = gitPublicationReceipt(this.storage, sessionId);
-        const matchingDirect = directPublication?.workspace === workspace && directPublication.stage === stage
-          && directPublication.current_item_id === currentItem.id && directPublication.execution_revision === revision
-          ? { commit_hash: directPublication.commit, source: "direct_commit" }
-          : null;
-        const publication = candidatePublication || matchingDirect;
-        if (!publication) fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current must have publication evidence bound to its exact item and revision before completion", { current_item_id: currentItem.id, execution_revision: revision });
-        const repository = repositoryState(this.storage.projectRoot);
-        if (!isCommitAncestor(repository.root, publication.commit_hash, repository.head)) fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current publication commit is not reachable from HEAD", { commit: publication.commit_hash, current_head: repository.head });
-      }
-      items.completed.push(currentItem);
-      const nextItems = normalizeExecutionItemState(items, current);
-      const timestamp = new Date().toISOString();
-      const record = { schema: executionSchemaFor(nextItems, current), workspace, stage, revision: revision + 1, created_at: current.created_at, updated_at: timestamp, updated_by: actor(this.options), items: nextItems };
-      assertExecutionSize(record);
-      this.storage.writeStageExecution(workspace, stage, record);
-      return this.result(executionReadModel(record), [this.storage.stageExecutionFile(workspace, stage)]);
-    });
+    this.storage.assertSafeRoots();
+    const execute = (gitLockHeld) => {
+      let completionPublication;
+      const result = this.transact(`stage-execution-${workspace}-${stage}`, () => {
+          const stageRecord = this.storage.readStage(workspace, stage);
+          if (!["planned", "in_progress"].includes(stageRecord.data.status)) fail(ERROR_CODES.INVALID_STATE, "Execution state can only change for an actionable stage", { status: stageRecord.data.status });
+          assertActive(this.storage.readEvents(), workspace, stage, sessionId);
+          const current = this.storage.readStageExecution(workspace, stage);
+          const revision = current?.revision || 0;
+          if (revision !== expectedRevision) fail(ERROR_CODES.EXECUTION_REVISION_CONFLICT, "Stage execution state changed since it was read", { expectedRevision, actualRevision: revision });
+          const items = current && executionItems(current);
+          const currentItem = items?.remaining.shift();
+          if (!currentItem) fail(ERROR_CODES.INVALID_STATE, "No current execution item to complete");
+          const workspaceRecord = this.storage.readWorkspace(workspace).data;
+          const commitMode = effectiveCommitMode(workspaceRecord, stageRecord.data);
+          const requiresCompletionCommit = mandatoryChecklist(workspaceRecord, stage, commitMode);
+          if (requiresCompletionCommit && !gitLockHeld) throw new WorkContextError(completionGitLockRequired, "Completion requires the candidate Git lock");
+          let publication;
+          if (requiresCompletionCommit) {
+            const candidatePublication = this.candidates().publicationForCurrent(workspace, stage, currentItem.id, revision);
+            const directPublication = gitPublicationReceipt(this.storage, sessionId);
+            const matchingDirect = directPublication?.workspace === workspace && directPublication.stage === stage
+              && directPublication.current_item_id === currentItem.id && directPublication.execution_revision === revision
+              ? { commit_hash: directPublication.commit, source: "direct_commit" }
+              : null;
+            publication = candidatePublication || matchingDirect;
+            if (!publication) fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current must have publication evidence bound to its exact item and revision before completion", { current_item_id: currentItem.id, execution_revision: revision });
+            const repository = repositoryState(this.storage.projectRoot);
+            if (!isCommitAncestor(repository.root, publication.commit_hash, repository.head)) fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current publication commit is not reachable from HEAD", { commit: publication.commit_hash, current_head: repository.head });
+            const safety = gitPublicationSafety(repository.root);
+            if (!safety.safe) fail(ERROR_CODES.EXECUTION_COMPLETION_UNSAFE_GIT_STATE, "Current completion is unavailable while the Git repository has an active operation or unresolved index", safety);
+          }
+          items.completed.push(currentItem);
+          const nextItems = normalizeExecutionItemState(items, current);
+          const timestamp = new Date().toISOString();
+          const record = { schema: executionSchemaFor(nextItems, current), workspace, stage, revision: revision + 1, created_at: current.created_at, updated_at: timestamp, updated_by: actor(this.options), items: nextItems };
+          assertExecutionSize(record);
+          this.storage.writeStageExecution(workspace, stage, record);
+          const executionFile = this.storage.stageExecutionFile(workspace, stage);
+          const data = executionReadModel(record);
+          if (!requiresCompletionCommit) return this.result(data, [executionFile]);
+
+          let releaseIndexGuard;
+          try {
+            const repository = repositoryState(this.storage.projectRoot);
+            const captured = capturePaths(repository.root, this.storage.personalRoot, repository.head, [executionFile]);
+            const committed = commitPatch(repository.root, repository.head, captured.patch, completionCommitMessage({
+              workspace,
+              stage,
+              currentItem,
+              executionRevision: record.revision,
+              publicationCommit: publication.commit_hash,
+            }), {
+              beforeUpdateRef: (pending) => {
+                releaseIndexGuard = acquireGitIndexGuard(repository.root, {
+                  code: ERROR_CODES.EXECUTION_COMPLETION_UNSAFE_GIT_STATE,
+                  message: "Current completion is unavailable while the Git index is locked",
+                });
+                if (!isCommitAncestor(repository.root, publication.commit_hash, pending.head)) {
+                  fail(ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED, "Current publication commit is not reachable from the completion commit parent", { commit: publication.commit_hash, current_head: pending.head });
+                }
+                const safety = gitPublicationSafety(repository.root);
+                if (!safety.safe) fail(ERROR_CODES.EXECUTION_COMPLETION_UNSAFE_GIT_STATE, "Current completion is unavailable while the Git repository has an active operation or unresolved index", safety);
+                writeCompletionPublication(this.storage, {
+                  schema: 1,
+                  workspace,
+                  stage,
+                  record,
+                  publication: { branch: pending.branch, commit: pending.commit, previous_head: pending.head },
+                });
+                options.beforeCompletionUpdateRef?.(pending);
+              },
+              afterUpdateRef: (published) => {
+                completionPublication = { ...published, current_item_id: currentItem.id, execution_revision: record.revision, publication_commit: publication.commit_hash };
+                releaseIndexGuard?.();
+                releaseIndexGuard = null;
+                options.afterCompletionUpdateRef?.(completionPublication);
+              },
+            });
+            const completion = completionPublication || { ...committed, current_item_id: currentItem.id, execution_revision: record.revision, publication_commit: publication.commit_hash };
+            return this.result({ ...data, completion_commit: completion }, [executionFile]);
+          } catch (error) {
+            releaseIndexGuard?.();
+            throw completionGitError(error);
+          }
+        }, {
+          onFailure: (error) => {
+            if (!completionPublication) {
+              clearCompletionPublication(this.storage);
+              return { error: completionGitError(error) };
+            }
+            try {
+              rollbackCommitRef(this.storage.projectRoot, completionPublication);
+              clearCompletionPublication(this.storage);
+              return { error: completionGitError(error) };
+            } catch (rollbackError) {
+              const reachable = isCommitReachableFromRef(this.storage.projectRoot, completionPublication.commit, completionPublication.branch);
+              clearCompletionPublication(this.storage);
+              return { preserve: reachable, error: completionGitError(rollbackError) };
+            }
+          },
+        });
+      if (!completionPublication) return result;
+      let recoveryCleanup = "cleared";
+      try { clearCompletionPublication(this.storage); }
+      catch { recoveryCleanup = "pending"; }
+      let indexSync;
+      try { indexSync = syncIndexPaths(this.storage.projectRoot, [this.storage.stageExecutionFile(workspace, stage)]); }
+      catch (error) { indexSync = { status: "blocked", code: error.code || "UNKNOWN", message: error.message }; }
+      return {
+        ...result,
+        data: {
+          ...result.data,
+          completion_commit: { ...result.data.completion_commit, index_sync: indexSync, recovery_cleanup: recoveryCleanup },
+        }
+      };
+    };
+    try { return execute(false); }
+    catch (error) {
+      if (error?.code !== completionGitLockRequired) throw error;
+      return withLock(this.storage.lockPath("candidate-git"), () => execute(true), { session: sessionId, owner: actor(this.options) });
+    }
   }
 
   archiveStage(workspace, stage) {

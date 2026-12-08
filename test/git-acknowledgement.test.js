@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import { WorkContext } from "../src/index.js";
 import { ERROR_CODES } from "../src/errors.js";
@@ -142,8 +142,145 @@ test("direct commit acknowledgement satisfies one exact startup per-item Current
     const acknowledged = context.acknowledgeCommit("990002", "02", "implementation", head).data;
     assert.equal(acknowledged.publication.current_item_id, execution.current.id);
     assert.equal(acknowledged.publication.execution_revision, execution.revision);
+    fs.writeFileSync(path.join(root, "indexed.txt"), "keep staged\n");
+    git(root, ["add", "indexed.txt"]);
+    fs.writeFileSync(path.join(root, "wip.txt"), "keep untracked\n");
+    const indexBefore = fs.readFileSync(path.join(root, ".git", "index"));
     const completed = context.completeCurrentExecution("990002", "02", "implementation", execution.revision).data;
     assert.equal(completed.current.text, "Second change");
+    assert.equal(completed.completion_commit.previous_head, head);
+    assert.equal(completed.completion_commit.publication_commit, head);
+    assert.equal(completed.completion_commit.current_item_id, execution.current.id);
+    assert.equal(completed.completion_commit.execution_revision, completed.revision);
+    assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), completed.completion_commit.commit);
+    assert.equal(git(root, ["rev-parse", "HEAD^"]).trim(), head);
+    assert.equal(git(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]).trim(), ".work-context/990002/stages/02.execution.json");
+    assert.match(git(root, ["show", "-s", "--format=%B", "HEAD"]), new RegExp(`Work-Context-Item: ${execution.current.id}`));
+    assert.match(git(root, ["show", "-s", "--format=%B", "HEAD"]), new RegExp(`Work-Context-Publication: ${head}`));
+    assert.notDeepEqual(fs.readFileSync(path.join(root, ".git", "index")), indexBefore);
+    assert.match(git(root, ["diff", "--cached", "--name-only"]), /indexed\.txt/);
+    assert.equal(fs.readFileSync(path.join(root, "indexed.txt"), "utf8"), "keep staged\n");
+    assert.equal(fs.readFileSync(path.join(root, "wip.txt"), "utf8"), "keep untracked\n");
+    assert.equal(git(root, ["status", "--short", "--", ".work-context/990002/stages/02.execution.json"]), "");
+    const completionHead = completed.completion_commit.commit;
     assert.throws(() => context.completeCurrentExecution("990002", "02", "implementation", completed.revision), (error) => error.code === ERROR_CODES.EXECUTION_PUBLICATION_REQUIRED);
+    assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), completionHead);
+  } finally { cleanup(root); }
+});
+
+test("per-item completion rolls back the ledger when the branch changes before publication", () => {
+  const root = makeRepository();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Completion race", { workspace: "990003", sessionId: "planning", mode: "startup" });
+    context.handoff("990003", "01", "planning");
+    context.addStage("990003", "Implementation", { prompt: "Implement Current." });
+    context.setWorkspaceCommitMode("990003", "per_item");
+    context.startSession("990003", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation-race" });
+    const execution = context.replaceStageExecution("990003", "02", "implementation", 0, { remaining: ["Change app"] }).data;
+    const publication = commit(root, "published work");
+    context.acknowledgeCommit("990003", "02", "implementation", publication);
+
+    assert.throws(() => context.completeCurrentExecution("990003", "02", "implementation", execution.revision, {
+      beforeCompletionUpdateRef: () => {
+        const current = git(root, ["rev-parse", "HEAD"]).trim();
+        const concurrent = git(root, ["commit-tree", `${current}^{tree}`, "-p", current], { input: "concurrent commit\n" }).trim();
+        const branch = git(root, ["symbolic-ref", "HEAD"]).trim();
+        git(root, ["update-ref", branch, concurrent, current]);
+      },
+    }), (error) => error.code === ERROR_CODES.EXECUTION_COMPLETION_REF_RACE);
+
+    assert.equal(context.readStageExecution("990003", "02").data.revision, execution.revision);
+    assert.equal(context.readStageExecution("990003", "02").data.current.id, execution.current.id);
+    assert.equal(git(root, ["log", "-1", "--format=%s"]).trim(), "concurrent commit");
+  } finally { cleanup(root); }
+});
+
+test("per-item completion compensates a post-publication storage failure", () => {
+  const root = makeRepository();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Completion rollback", { workspace: "990004", sessionId: "planning", mode: "startup" });
+    context.handoff("990004", "01", "planning");
+    context.addStage("990004", "Implementation", { prompt: "Implement Current." });
+    context.setWorkspaceCommitMode("990004", "per_item");
+    context.startSession("990004", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation-rollback" });
+    const execution = context.replaceStageExecution("990004", "02", "implementation", 0, { remaining: ["Change app"] }).data;
+    const publication = commit(root, "published work");
+    context.acknowledgeCommit("990004", "02", "implementation", publication);
+
+    assert.throws(() => context.completeCurrentExecution("990004", "02", "implementation", execution.revision, {
+      afterCompletionUpdateRef: () => { throw new Error("injected failure"); },
+    }), /injected failure/);
+
+    assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), publication);
+    assert.equal(context.readStageExecution("990004", "02").data.revision, execution.revision);
+    assert.equal(context.readStageExecution("990004", "02").data.current.id, execution.current.id);
+  } finally { cleanup(root); }
+});
+
+test("per-item completion rejects an active Git operation before changing execution", () => {
+  const root = makeRepository();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Unsafe completion", { workspace: "990005", sessionId: "planning", mode: "startup" });
+    context.handoff("990005", "01", "planning");
+    context.addStage("990005", "Implementation", { prompt: "Implement Current." });
+    context.setWorkspaceCommitMode("990005", "per_item");
+    context.startSession("990005", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation-unsafe" });
+    const execution = context.replaceStageExecution("990005", "02", "implementation", 0, { remaining: ["Change app"] }).data;
+    const publication = commit(root, "published work");
+    context.acknowledgeCommit("990005", "02", "implementation", publication);
+    fs.writeFileSync(path.join(root, ".git", "MERGE_HEAD"), `${publication}\n`);
+
+    assert.throws(
+      () => context.completeCurrentExecution("990005", "02", "implementation", execution.revision),
+      (error) => error.code === ERROR_CODES.EXECUTION_COMPLETION_UNSAFE_GIT_STATE,
+    );
+    assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), publication);
+    assert.equal(context.readStageExecution("990005", "02").data.revision, execution.revision);
+    assert.equal(context.readStageExecution("990005", "02").data.current.id, execution.current.id);
+  } finally { cleanup(root); }
+});
+
+test("per-item completion recovers the durable ledger after process termination following ref publication", () => {
+  const root = makeRepository();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Crash recovery", { workspace: "990006", sessionId: "planning", mode: "startup" });
+    context.handoff("990006", "01", "planning");
+    context.addStage("990006", "Implementation", { prompt: "Implement Current." });
+    context.setWorkspaceCommitMode("990006", "per_item");
+    context.startSession("990006", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation-crash" });
+    const execution = context.replaceStageExecution("990006", "02", "implementation", 0, { remaining: ["Change app"] }).data;
+    const publication = commit(root, "published work");
+    context.acknowledgeCommit("990006", "02", "implementation", publication);
+
+    const moduleUrl = new URL("../src/index.js", import.meta.url).href;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      const { WorkContext } = await import(${JSON.stringify(moduleUrl)});
+      const context = WorkContext.open(${JSON.stringify(root)}, { actor: "crash-test" });
+      context.completeCurrentExecution("990006", "02", "implementation", ${execution.revision}, {
+        afterCompletionUpdateRef: () => process.exit(42),
+      });
+    `], { cwd: root, encoding: "utf8" });
+    assert.equal(child.status, 42);
+    const completionHead = git(root, ["rev-parse", "HEAD"]).trim();
+    assert.notEqual(completionHead, publication);
+    assert.equal(fs.existsSync(path.join(root, ".work-context", ".locks", "transaction.json")), true);
+    assert.equal(fs.existsSync(path.join(root, ".work-context", "local", "completion-publication.json")), true);
+
+    fs.rmSync(path.join(root, ".work-context", ".locks", "write.lock"), { recursive: true, force: true });
+    fs.rmSync(path.join(root, ".work-context", ".locks", "candidate-git.lock"), { recursive: true, force: true });
+    const recovered = WorkContext.open(root, { actor: "recovery-test" });
+    recovered.renameSession("990006", "02", "implementation", "Recovered completion publication");
+
+    const state = recovered.readStageExecution("990006", "02").data;
+    assert.equal(state.revision, execution.revision + 1);
+    assert.equal(state.current, null);
+    assert.deepEqual(state.completed, ["Change app"]);
+    assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), completionHead);
+    assert.equal(fs.existsSync(path.join(root, ".work-context", ".locks", "transaction.json")), false);
+    assert.equal(fs.existsSync(path.join(root, ".work-context", "local", "completion-publication.json")), false);
   } finally { cleanup(root); }
 });

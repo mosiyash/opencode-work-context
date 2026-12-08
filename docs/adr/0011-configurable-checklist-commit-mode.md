@@ -1,6 +1,6 @@
 # ADR-0011: Configurable checklist commit mode
 
-- Status: Accepted
+- Status: Accepted; completion publication amended by ADR-0015
 - Date: 2026-12-01
 - Deciders: OpenCode
 
@@ -12,6 +12,11 @@ Inferring commit permission from completion would couple durable checklist state
 to Git side effects and could accidentally include unrelated changes.
 
 ## Decision
+
+ADR-0015 supersedes the statements below that `complete_current` is always
+ledger-only. The original work publication remains explicit and precedes
+completion, while mandatory startup `per_item` completion now publishes a
+second metadata-only commit for the resulting execution revision.
 
 Workspace metadata may persist `commit_mode` as `manual` or `per_item`. New
 workspaces persist `manual`; missing values in existing schema-1 records resolve

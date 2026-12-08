@@ -166,6 +166,39 @@ const gitOperation = (root) => {
     .find((entry) => fs.existsSync(path.join(directory, entry))) || null;
 };
 
+export function gitPublicationSafety(projectRoot) {
+  const repository = repositoryState(projectRoot);
+  const operation = gitOperation(repository.root);
+  const unmerged = git(repository.root, ["ls-files", "--unmerged", "-z"], { encoding: null, env: { GIT_OPTIONAL_LOCKS: "0" } }).stdout;
+  return { safe: !operation && !unmerged.length, operation, unmerged: Boolean(unmerged.length) };
+}
+
+export function acquireGitIndexGuard(projectRoot, options = {}) {
+  const repository = repositoryState(projectRoot);
+  const gitDirectory = git(repository.root, ["rev-parse", "--git-dir"]).stdout.trim();
+  const lock = path.join(path.resolve(repository.root, gitDirectory), "index.lock");
+  let descriptor;
+  try { descriptor = fs.openSync(lock, "wx"); }
+  catch (error) {
+    fail(options.code || ERROR_CODES.CANDIDATE_COMMIT_FAILED, options.message || "The Git index is locked by another operation", { cause: error.code });
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    try { fs.closeSync(descriptor); } catch {}
+    try { fs.rmSync(lock, { force: true }); } catch {}
+  };
+}
+
+export function isCommitReachableFromRef(projectRoot, commit, ref) {
+  const repository = repositoryState(projectRoot);
+  commit = assertCommitHash(commit, "Commit");
+  if (typeof ref !== "string" || !ref.startsWith("refs/heads/")) fail(ERROR_CODES.INVALID_ARGUMENT, "Git ref must be an attached local branch");
+  const tip = git(repository.root, ["rev-parse", "--verify", ref], { allowFailure: true });
+  return tip.status === 0 && isCommitAncestor(repository.root, commit, tip.stdout.trim());
+}
+
 const explicitExclusion = (relative, exclusions) => exclusions.some((item) => relative === item || relative.startsWith(`${item}/`));
 
 export function inspectCommitAll(root, personalRoot, options = {}) {
@@ -315,4 +348,21 @@ export function rollbackCommitRef(root, publication) {
     expectedHead: publication.commit,
     stderr: updated.stderr.trim(),
   });
+}
+
+export function syncIndexPaths(projectRoot, values) {
+  const repository = repositoryState(projectRoot);
+  if (!Array.isArray(values) || !values.length) fail(ERROR_CODES.INVALID_ARGUMENT, "At least one index path is required");
+  const paths = [...new Set(values.map((value) => {
+    if (typeof value !== "string" || !value.trim() || value.includes("\0")) fail(ERROR_CODES.INVALID_ARGUMENT, "Index paths must be non-empty strings");
+    const relative = path.relative(repository.root, path.resolve(repository.root, value));
+    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) fail(ERROR_CODES.INVALID_ARGUMENT, "Index path must be inside the repository", { path: value });
+    return relative.split(path.sep).join("/");
+  }))].sort();
+  const safety = gitPublicationSafety(repository.root);
+  if (!safety.safe) return { status: "blocked", head: repository.head, paths, reason: safety.operation ? "git_operation" : "unmerged_index" };
+  const synced = git(repository.root, ["reset", "--quiet", repository.head, "--", ...paths], { allowFailure: true });
+  return synced.status === 0
+    ? { status: "synced", head: repository.head, paths }
+    : { status: "blocked", head: repository.head, paths, stderr: synced.stderr.trim() };
 }

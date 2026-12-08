@@ -11,7 +11,7 @@ const TOPICS = Object.freeze({
   ]),
   commit_mode: Object.freeze([
     "Workspace commit mode is manual or per_item; a stage override may be cleared to inherit the workspace value.",
-    "Immediately before each direct commit or candidate fallback, read the effective mode. Per-item authorization covers only an explicit coherent Current-item boundary and never makes complete-current perform Git work.",
+    "Immediately before each direct commit or candidate fallback, read the effective mode. Per-item authorization covers only an explicit coherent Current-item boundary; mandatory startup completion then publishes a separate metadata-only commit for the resulting execution revision.",
   ]),
   candidates: Object.freeze([
     "Candidate operations require startup mode. Related stages are traceability only and never imply ownership or lifecycle authority; capture accepts either explicit complete paths or one exact unified patch.",
@@ -54,7 +54,7 @@ const TOPICS = Object.freeze({
     "Read execution state first and pass its revision as expectedRevision. Missing legacy state has revision 0; stale mutations return EXECUTION_REVISION_CONFLICT without changing newer state.",
     "Execution state uses stable item IDs, with Current as the first remaining item and Queued as the ordered remainder. Work only on Current unless the user explicitly requests batching.",
     "Record a confirmed full-scope choice or accepted narrowed outcome in decisions. For narrowing, retain the original prompt and use scope plus decisions for the current outcome and non-goals before creating confirmed deferred stages.",
-    "After meaningful Current completion, read the latest revision and call complete-current. It moves only Current to Completed and never commits Git work or finishes the stage.",
+    "After meaningful Current completion, read the latest revision and call complete-current. It moves only Current to Completed and never finishes the stage; mandatory startup per_item mode also publishes the exact resulting execution ledger as a metadata-only completion commit.",
   ]),
   resume: Object.freeze([
     "Resume never rebinds a native OpenCode session. The earliest stage affinity is permanent; a different stage requires a separate OpenCode session, and repeated resume of the active association returns ACTIVE_SESSION_EXISTS.",
