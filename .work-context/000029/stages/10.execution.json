@@ -1,0 +1,53 @@
+{
+  "schema": 2,
+  "workspace": "000029",
+  "stage": "10",
+  "revision": 3,
+  "created_at": "2026-12-08T14:19:40.571Z",
+  "updated_at": "2026-12-08T14:36:38.701Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "727b8fed-777f-4510-a290-f10b760d5007",
+        "text": "Analyze and implement the two-commit per_item model: a work publication commit followed by an explicit metadata-only completion commit that durably records the Current-to-Completed transition."
+      }
+    ],
+    "completed": [],
+    "remaining": [
+      {
+        "id": "1fddf97b-55ae-4c03-b3c0-ad2c8ae61331",
+        "text": "Current: produce an evidence-based verdict and requested nine-part analysis of per_item publication semantics."
+      },
+      {
+        "id": "1d684f57-42de-4583-b963-e53f5d694d56",
+        "text": "Implement and document durable completion commits for mandatory per_item Current transitions, with regression coverage and compatibility handling."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "9c2a4fd1-2105-4a55-b655-69414671ea66",
+        "text": "Classify the observed TSN behavior as conforming to the current accepted contract, while identifying a contract-level durability gap rather than project misconfiguration or API misuse."
+      },
+      {
+        "id": "dba48cf7-30b4-4a17-8232-5919264acd82",
+        "text": "The original read-only restriction applied to the analysis phase; the user subsequently authorized implementation of the selected completion-commit model."
+      },
+      {
+        "id": "1788dbcf-76ea-4214-b0f8-199450a33f8b",
+        "text": "The user selected the two-commit model: retain the work publication commit and create an explicit metadata-only completion commit before reporting Current as completed."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "b57b7a64-acb5-4410-bf5b-bb2b7cb5133a",
+        "text": "Inspected ADR-0007, ADR-0011, ADR-0012, core publication/completion code, candidate and acknowledgement code, TUI projection, and relevant tests."
+      },
+      {
+        "id": "0e8b852d-c684-4776-9dbe-f599affda3b7",
+        "text": "Ran node --test test/candidates.test.js test/git-acknowledgement.test.js test/stage-execution.test.js test/stages-tui.test.js: 165 tests, 163 passed, 2 skipped, 0 failed."
+      }
+    ]
+  }
+}
