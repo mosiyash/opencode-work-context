@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "10",
-  "revision": 9,
+  "revision": 10,
   "created_at": "2026-12-08T14:19:40.571Z",
-  "updated_at": "2026-12-08T20:02:45.856Z",
+  "updated_at": "2026-12-08T20:03:15.832Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -21,14 +21,13 @@
       {
         "id": "1d684f57-42de-4583-b963-e53f5d694d56",
         "text": "Implement and document durable completion commits for mandatory per_item Current transitions, with regression coverage and compatibility handling."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "99fcb0d1-f6d5-45da-be33-9a53cbdf822f",
         "text": "Publish patch release 0.19.1 through the trusted GitHub Actions workflow, verify npm latest, and report exact upgrade commands."
       }
     ],
+    "remaining": [],
     "decisions": [
       {
         "id": "9c2a4fd1-2105-4a55-b655-69414671ea66",
