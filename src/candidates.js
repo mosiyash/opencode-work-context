@@ -380,6 +380,8 @@ export class CandidateStore {
         options.beforeUpdateRef?.(pending);
       },
       afterUpdateRef: (publication) => options.afterUpdateRef?.({ ...publication, candidate_record: metadata, patch: data.patch }),
+      beforeIndexSync: options.beforeIndexSync,
+      failIndexSync: options.failIndexSync,
     });
     return {
       ...metadata,
@@ -485,8 +487,22 @@ export class CandidateStore {
     const preview = this.preview(workspace, candidate.candidate, allowStandard).preview;
     if (patchHash(preview.patch) !== inspection.verification.patch_fingerprint) fail(ERROR_CODES.COMMIT_ALL_VERIFICATION_FAILED, "Candidate preview does not match the confirmed commit-all patch");
     if (candidate.status === "draft") candidate = this.setStatus(workspace, candidate.candidate, "ready", allowStandard);
-    const committed = this.commit(workspace, candidate.candidate, undefined, { ...allowStandard, expectedHead: inspection.base_head, afterUpdateRef: options.afterUpdateRef });
+    const committed = this.commit(workspace, candidate.candidate, undefined, {
+      ...allowStandard,
+      expectedHead: inspection.base_head,
+      afterUpdateRef: options.afterUpdateRef,
+      beforeIndexSync: options.beforeIndexSync,
+      failIndexSync: options.failIndexSync,
+    });
     const { patch, ...audit } = inspection;
-    return { ...audit, candidate: committed.candidate, candidate_reused: Boolean(duplicate), commit: { sha: committed.commit_hash, branch: committed.branch, previous_head: committed.previous_head } };
+    return {
+      ...audit,
+      candidate: committed.candidate,
+      candidate_reused: Boolean(duplicate),
+      commit: { sha: committed.commit_hash, branch: committed.branch, previous_head: committed.previous_head },
+      commit_created: committed.commit_created,
+      index_sync: committed.index_sync,
+      ...(committed.candidate_status ? { status: committed.status, candidate_status: committed.candidate_status, diagnostic: committed.diagnostic } : {}),
+    };
   }
 }

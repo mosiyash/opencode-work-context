@@ -219,7 +219,7 @@ export function preflightOrdinaryIndex(projectRoot, head = undefined) {
   let content;
   try { content = fs.readFileSync(index); }
   catch (error) { blockedIndex("The ordinary Git index is unavailable or unreadable", { reason: "index_unreadable", cause: error.code || error.message }); }
-  const tree = ordinaryIndexTree(repository.root, index);
+  const tree = ordinaryIndexTreeFromContent(repository.root, index, content);
   const headTreeResult = git(repository.root, ["rev-parse", `${head}^{tree}`], { allowFailure: true });
   const diff = git(repository.root, ["diff", "--cached", "--quiet", head, "--"], {
     env: { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },

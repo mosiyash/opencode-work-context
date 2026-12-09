@@ -7,6 +7,7 @@ import test from "node:test";
 import { WorkContext, readStagesSnapshot, readWorkContextSnapshot, renderStagesPanel } from "../src/index.js";
 import { ERROR_CODES } from "../src/errors.js";
 import tools from "../src/tool-definitions.js";
+import { diagnoseOrdinaryIndex } from "../src/git-candidates.js";
 
 const git = (root, args, options = {}) => execFileSync("git", args, { cwd: root, encoding: "utf8", ...options });
 const makeRepository = () => {
@@ -306,16 +307,18 @@ test("candidate A commits while unrelated B work continues as WIP", () => {
   try {
     const context = openStartup(root);
     fs.writeFileSync(path.join(root, "app.txt"), "one\nready\nthree\n");
+    fs.writeFileSync(path.join(root, "unrelated.txt"), "baseline\n");
+    git(root, ["add", "unrelated.txt"]);
+    git(root, ["commit", "-qm", "add unrelated file"]);
+    fs.writeFileSync(path.join(root, "unrelated.txt"), "unstaged work\n");
     fs.writeFileSync(path.join(root, "wip.txt"), "B started\n");
-    fs.writeFileSync(path.join(root, "indexed.txt"), "ordinary index\n");
-    git(root, ["add", "indexed.txt"]);
     const candidate = prepareCandidate(context, root, "Ready change", ["app.txt"], "Stored message");
     fs.writeFileSync(path.join(root, "wip.txt"), "B continued after A capture\n");
     const indexBefore = fs.readFileSync(path.join(root, ".git", "index"));
     const worktreeBefore = fs.readFileSync(path.join(root, "app.txt"));
     const hookMarker = path.join(root, "hook-ran");
     const hook = path.join(root, ".git", "hooks", "pre-commit");
-    fs.writeFileSync(hook, `#!/bin/sh\ntouch "${hookMarker}"\n`);
+    fs.writeFileSync(hook, `#!/bin/sh\ntouch "${hookMarker}"\nexit 1\n`);
     fs.chmodSync(hook, 0o755);
     git(root, ["config", "commit.gpgSign", "true"]);
 
@@ -330,7 +333,14 @@ test("candidate A commits while unrelated B work continues as WIP", () => {
     assert.equal(git(root, ["diff", "HEAD", "--", "app.txt"]), "");
     assert.match(git(root, ["status", "--short", "--", "wip.txt"]), /^\?\? wip\.txt/);
     assert.equal(fs.readFileSync(path.join(root, "wip.txt"), "utf8"), "B continued after A capture\n");
-    assert.deepEqual(fs.readFileSync(path.join(root, ".git", "index")), indexBefore);
+    assert.notDeepEqual(fs.readFileSync(path.join(root, ".git", "index")), indexBefore);
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.equal(git(root, ["status", "--short", "--", "app.txt"]), "");
+    assert.equal(git(root, ["status", "--short", "--", "unrelated.txt"]), " M unrelated.txt\n");
+    assert.equal(fs.readFileSync(path.join(root, "unrelated.txt"), "utf8"), "unstaged work\n");
+    assert.equal(result.index_sync.status, "synced");
+    assert.match(result.index_sync.previous_tree, /^[0-9a-f]{40,64}$/);
+    assert.match(result.index_sync.new_tree, /^[0-9a-f]{40,64}$/);
     assert.deepEqual(fs.readFileSync(path.join(root, "app.txt")), worktreeBefore);
     assert.equal(fs.existsSync(hookMarker), false);
     assert.equal(git(root, ["log", "-1", "--format=%G?"]).trim(), "N");
@@ -338,7 +348,7 @@ test("candidate A commits while unrelated B work continues as WIP", () => {
   } finally { cleanup(root); }
 });
 
-test("integration candidate commits coherent overlapping-stage work without lifecycle or index changes", () => {
+test("integration candidate commits coherent overlapping-stage work and synchronizes a clean index", () => {
   const root = makeRepository();
   try {
     const context = openStartup(root);
@@ -347,8 +357,6 @@ test("integration candidate commits coherent overlapping-stage work without life
     fs.writeFileSync(path.join(root, "app.txt"), "stage one\nshared result\nstage two\n");
     fs.writeFileSync(path.join(root, "shared.txt"), "coherent foundation\n");
     fs.writeFileSync(path.join(root, "wip.txt"), "unrelated work\n");
-    fs.writeFileSync(path.join(root, "indexed.txt"), "ordinary index\n");
-    git(root, ["add", "indexed.txt"]);
     const indexBefore = fs.readFileSync(path.join(root, ".git", "index"));
 
     const candidate = context.createCandidate("999901", "Integrated result", null, { strategy: "integration", relatedStages: ["01", "02"] }).data;
@@ -361,7 +369,9 @@ test("integration candidate commits coherent overlapping-stage work without life
     assert.equal(git(root, ["show", "HEAD:app.txt"]), "stage one\nshared result\nstage two\n");
     assert.equal(git(root, ["show", "HEAD:shared.txt"]), "coherent foundation\n");
     assert.match(git(root, ["status", "--short", "--", "wip.txt"]), /^\?\? wip\.txt/);
-    assert.deepEqual(fs.readFileSync(path.join(root, ".git", "index")), indexBefore);
+    assert.notDeepEqual(fs.readFileSync(path.join(root, ".git", "index")), indexBefore);
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.equal(committed.index_sync.status, "synced");
     assert.deepEqual(context.listStages("999901").data.stages.map(({ stage, status }) => ({ stage, status })), stageStatuses);
   } finally { cleanup(root); }
 });
@@ -376,12 +386,15 @@ test("competing candidates reapply cleanly to a changed HEAD", () => {
     const second = prepareCandidate(context, root, "Second", ["second.txt"]);
 
     assert.equal(context.commitCandidate("999901", first).data.stale, false);
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
     const secondResult = context.commitCandidate("999901", second).data;
 
     assert.equal(secondResult.stale, true);
     assert.equal(git(root, ["rev-list", "--count", "HEAD"]).trim(), "3");
     assert.equal(git(root, ["show", "HEAD:first.txt"]), "first\n");
     assert.equal(git(root, ["show", "HEAD:second.txt"]), "second\n");
+    assert.equal(secondResult.index_sync.status, "synced");
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
   } finally { cleanup(root); }
 });
 
@@ -491,6 +504,165 @@ test("commit creation failures leave refs, metadata, index, and worktree unchang
   } finally { cleanup(root); }
 });
 
+test("pre-existing staged modifications and deletions block publication without changing repository state", () => {
+  for (const shape of ["modification", "deletion"]) {
+    const root = makeRepository();
+    try {
+      const context = openStartup(root);
+      fs.writeFileSync(path.join(root, "app.txt"), "candidate change\n");
+      const candidate = prepareCandidate(context, root, `Blocked ${shape}`, ["app.txt"]);
+      if (shape === "modification") {
+        fs.writeFileSync(path.join(root, "delete.txt"), "staged change\n");
+        git(root, ["add", "delete.txt"]);
+      } else {
+        git(root, ["rm", "--cached", "-q", "delete.txt"]);
+      }
+      const before = {
+        head: git(root, ["rev-parse", "HEAD"]),
+        index: fs.readFileSync(path.join(root, ".git", "index")),
+        app: fs.readFileSync(path.join(root, "app.txt")),
+        deletion: fs.readFileSync(path.join(root, "delete.txt")),
+      };
+
+      assert.throws(() => context.commitCandidate("999901", candidate), (error) => {
+        assert.equal(error.code, ERROR_CODES.COMMIT_BLOCKED_INDEX_CHANGED);
+        assert.equal(error.details.commit_created, false);
+        assert.equal(error.details.index_sync.status, "blocked_preexisting_staging");
+        assert.deepEqual(error.details.staged_paths, ["delete.txt"]);
+        return true;
+      });
+      assert.equal(git(root, ["rev-parse", "HEAD"]), before.head);
+      assert.deepEqual(fs.readFileSync(path.join(root, ".git", "index")), before.index);
+      assert.deepEqual(fs.readFileSync(path.join(root, "app.txt")), before.app);
+      assert.deepEqual(fs.readFileSync(path.join(root, "delete.txt")), before.deletion);
+      assert.equal(context.showCandidate("999901", candidate).data.status, "ready");
+    } finally { cleanup(root); }
+  }
+});
+
+test("staging added after candidate preparation blocks before HEAD advances", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "app.txt"), "prepared change\n");
+    const candidate = prepareCandidate(context, root, "Prepared candidate", ["app.txt"]);
+    fs.writeFileSync(path.join(root, "other.txt"), "late staging\n");
+    git(root, ["add", "other.txt"]);
+    const before = {
+      head: git(root, ["rev-parse", "HEAD"]),
+      index: fs.readFileSync(path.join(root, ".git", "index")),
+      app: fs.readFileSync(path.join(root, "app.txt")),
+      other: fs.readFileSync(path.join(root, "other.txt")),
+    };
+
+    assert.throws(() => context.commitCandidate("999901", candidate), (error) => error.code === ERROR_CODES.COMMIT_BLOCKED_INDEX_CHANGED);
+    assert.equal(git(root, ["rev-parse", "HEAD"]), before.head);
+    assert.deepEqual(fs.readFileSync(path.join(root, ".git", "index")), before.index);
+    assert.deepEqual(fs.readFileSync(path.join(root, "app.txt")), before.app);
+    assert.deepEqual(fs.readFileSync(path.join(root, "other.txt")), before.other);
+    assert.equal(context.showCandidate("999901", candidate).data.status, "ready");
+  } finally { cleanup(root); }
+});
+
+test("an index race after commit preserves the created commit and concurrent staging", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "other.txt"), "baseline\n");
+    git(root, ["add", "other.txt"]);
+    git(root, ["commit", "-qm", "add race file"]);
+    fs.writeFileSync(path.join(root, "app.txt"), "published change\n");
+    fs.writeFileSync(path.join(root, "other.txt"), "concurrent staging\n");
+    const candidate = prepareCandidate(context, root, "Index race", ["app.txt"]);
+    const countBefore = Number(git(root, ["rev-list", "--count", "HEAD"]).trim());
+
+    const committed = context.commitCandidate("999901", candidate, undefined, {
+      beforeIndexSync: () => git(root, ["add", "other.txt"]),
+    }).data;
+
+    assert.equal(committed.status, ERROR_CODES.COMMIT_CREATED_INDEX_CHANGED);
+    assert.equal(committed.candidate_status, "committed");
+    assert.equal(committed.commit_created, true);
+    assert.equal(committed.commit_hash, git(root, ["rev-parse", "HEAD"]).trim());
+    assert.equal(committed.index_sync.status, "skipped_concurrent_change");
+    assert.equal(Number(git(root, ["rev-list", "--count", "HEAD"]).trim()), countBefore + 1);
+    assert.deepEqual(git(root, ["diff", "--cached", "--name-only"]).trim().split("\n").sort(), ["app.txt", "other.txt"]);
+    assert.throws(() => context.commitCandidate("999901", candidate), (error) => error.code === ERROR_CODES.INVALID_STATE);
+  } finally { cleanup(root); }
+});
+
+test("an index synchronization failure preserves one created commit and reports the original error", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "app.txt"), "sync failure\n");
+    const candidate = prepareCandidate(context, root, "Sync failure", ["app.txt"]);
+    const countBefore = Number(git(root, ["rev-list", "--count", "HEAD"]).trim());
+
+    const committed = context.commitCandidate("999901", candidate, undefined, {
+      failIndexSync: () => { throw new Error("injected index write failure"); },
+    }).data;
+
+    assert.equal(committed.status, ERROR_CODES.COMMIT_CREATED_INDEX_SYNC_FAILED);
+    assert.equal(committed.candidate_status, "committed");
+    assert.equal(committed.commit_created, true);
+    assert.equal(committed.index_sync.status, "failed");
+    assert.match(committed.index_sync.error, /injected index write failure/);
+    assert.equal(Number(git(root, ["rev-list", "--count", "HEAD"]).trim()), countBefore + 1);
+    assert.equal(fs.readFileSync(path.join(root, "app.txt"), "utf8"), "sync failure\n");
+    assert.throws(() => context.commitCandidate("999901", candidate), (error) => error.code === ERROR_CODES.INVALID_STATE);
+  } finally { cleanup(root); }
+});
+
+test("incident reproduction diagnoses an ancestor index and successful publication removes rollback status", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    const ancestor = git(root, ["rev-parse", "HEAD"]).trim();
+    fs.writeFileSync(path.join(root, "app.txt"), "incident result\n");
+    const candidate = prepareCandidate(context, root, "Incident reproduction", ["app.txt"]);
+    const committed = context.commitCandidate("999901", candidate).data;
+    const head = committed.commit_hash;
+
+    assert.equal(committed.index_sync.status, "synced");
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.equal(git(root, ["status", "--short", "--", "app.txt"]), "");
+    assert.equal(fs.readFileSync(path.join(root, "app.txt"), "utf8"), git(root, ["show", "HEAD:app.txt"]));
+
+    git(root, ["read-tree", ancestor]);
+    const diagnosis = diagnoseOrdinaryIndex(root);
+    assert.equal(diagnosis.status, "stale_ancestor");
+    assert.equal(diagnosis.ancestor, ancestor);
+    assert.equal(diagnosis.head, head);
+    assert.match(diagnosis.message, new RegExp(`Ordinary Git index is stale and matches ancestor ${ancestor}`));
+    assert.match(diagnosis.message, /Candidate commits may appear as staged rollback/);
+    assert.equal(diagnosis.recovery, "git reset --mixed HEAD");
+    assert.notEqual(git(root, ["status", "--short"]), "");
+  } finally { cleanup(root); }
+});
+
+test("consecutive exact commits keep the index at HEAD and preserve unrelated unstaged work", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "unrelated.txt"), "baseline\n");
+    git(root, ["add", "unrelated.txt"]);
+    git(root, ["commit", "-qm", "add unrelated"]);
+    fs.writeFileSync(path.join(root, "unrelated.txt"), "persistent unstaged work\n");
+    for (let number = 1; number <= 3; number += 1) {
+      const selected = `selected-${number}.txt`;
+      fs.writeFileSync(path.join(root, selected), `change ${number}\n`);
+      const candidate = prepareCandidate(context, root, `Consecutive ${number}`, [selected]);
+      const committed = context.commitCandidate("999901", candidate).data;
+      assert.equal(committed.index_sync.status, "synced");
+      assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+      assert.equal(git(root, ["status", "--short", "--", selected]), "");
+      assert.equal(git(root, ["status", "--short", "--", "unrelated.txt"]), " M unrelated.txt\n");
+      assert.equal(fs.readFileSync(path.join(root, "unrelated.txt"), "utf8"), "persistent unstaged work\n");
+    }
+  } finally { cleanup(root); }
+});
+
 test("structured commit-candidate tool uses the stored candidate message", async () => {
   const root = makeRepository();
   try {
@@ -503,6 +675,7 @@ test("structured commit-candidate tool uses the stored candidate message", async
 
     assert.equal(committed.ok, true);
     assert.equal(committed.data.status, "committed");
+    assert.equal(committed.data.index_sync.status, "synced");
     assert.equal(git(root, ["log", "-1", "--format=%s"]).trim(), "Stored tool message");
   } finally { cleanup(root); }
 });
@@ -517,11 +690,12 @@ test("commit all inspects exclusions and commits one verified repository-local i
     fs.writeFileSync(path.join(root, "app.txt"), "one\nintegrated\nthree\n");
     fs.writeFileSync(path.join(root, "feature.txt"), "ready\n");
     fs.writeFileSync(path.join(root, ".env"), "TOKEN=unsafe\n");
-    fs.writeFileSync(path.join(root, "indexed.txt"), "ordinary index\n");
+    fs.writeFileSync(path.join(root, "indexed.txt"), "baseline\n");
     git(root, ["add", "indexed.txt"]);
+    git(root, ["commit", "-qm", "add excluded file"]);
+    fs.writeFileSync(path.join(root, "indexed.txt"), "ordinary unstaged work\n");
 
     const inspection = context.inspectCommitAll("999901", { relatedStages: ["02"], excludePaths: ["indexed.txt"] }).data;
-    const indexBefore = git(root, ["ls-files", "--stage"]);
     assert.deepEqual(inspection.included_paths, ["app.txt", "feature.txt"]);
     assert.deepEqual(inspection.excluded_paths, [{ path: ".env", reason: "potential_secret" }, { path: "indexed.txt", reason: "user_excluded" }]);
     assert.deepEqual(inspection.contributing_stages, [{ stage: "02", title: "Related stage", evidence: "user_selected" }]);
@@ -535,10 +709,12 @@ test("commit all inspects exclusions and commits one verified repository-local i
     assert.deepEqual(committed.excluded_paths, [{ path: ".env", reason: "potential_secret" }, { path: "indexed.txt", reason: "user_excluded" }]);
     assert.equal(committed.attribution.basis, "user_selected");
     assert.match(committed.commit.sha, /^[a-f0-9]{40}$/);
+    assert.equal(committed.index_sync.status, "synced");
     assert.equal(git(root, ["show", "HEAD:app.txt"]), "one\nintegrated\nthree\n");
     assert.equal(git(root, ["show", "HEAD:feature.txt"]), "ready\n");
     assert.equal(git(root, ["ls-tree", "--name-only", "HEAD", "--", ".env"]), "");
-    assert.equal(git(root, ["ls-files", "--stage"]), indexBefore);
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.equal(git(root, ["status", "--short", "--", "indexed.txt"]), " M indexed.txt\n");
   } finally { cleanup(root); }
 });
 

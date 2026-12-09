@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 7,
+  "revision": 8,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T05:58:48.770Z",
+  "updated_at": "2026-12-09T06:02:19.305Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -77,6 +77,10 @@
       {
         "id": "7dd27bee-4f96-412c-ab84-72fecf540212",
         "text": "The repository does not package the standalone commit-candidate helper or workflow-commit skill; their installed contracts were inspected and already describe staged-change blocking and guarded index_sync, so repository code reuses that safety model without duplicating their runtime."
+      },
+      {
+        "id": "9c3f6a9d-7f2f-43ca-b036-2010007a608d",
+        "text": "Keep Work Context's established commit-tree hook contract: repository hooks are deliberately bypassed; regression coverage uses a rejecting pre-commit hook and verifies it is not executed while the exact commit and index sync still succeed."
       }
     ],
     "blockers": [],
@@ -104,6 +108,18 @@
       {
         "id": "8e92e7db-748b-49d1-9016-4471d4cbd1ef",
         "text": "Command help, tool description, README, ADR-0006, and ADR-0010 now describe fail-closed staging, atomic clean-index synchronization, explicit index_sync outcomes, and no-retry created states."
+      },
+      {
+        "id": "b5410d4f-9258-49d4-948e-caabdaeb3762",
+        "text": "Deterministic candidate integration suite passed: 37/37 tests, covering clean synchronization, unrelated unstaged and untracked preservation, staged modification/deletion blocking, preparation drift, post-commit index races, injected sync failure, stale-ancestor incident reproduction, consecutive commits, commit-all propagation, and the existing hook-bypass contract."
+      },
+      {
+        "id": "7b94808e-9b99-4608-add3-b7463c1ddb05",
+        "text": "The staged-change tests verify HEAD, ordinary index bytes, candidate lifecycle, and worktree bytes remain unchanged on preflight rejection."
+      },
+      {
+        "id": "2d32ec1e-7f16-435e-b34c-fed0d3a60abb",
+        "text": "git diff --check passed after the regression suite changes."
       }
     ]
   }
