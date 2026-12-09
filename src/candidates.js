@@ -381,7 +381,16 @@ export class CandidateStore {
       },
       afterUpdateRef: (publication) => options.afterUpdateRef?.({ ...publication, candidate_record: metadata, patch: data.patch }),
     });
-    return { ...metadata, branch: published.branch, previous_head: published.previous_head, stale: published.stale };
+    return {
+      ...metadata,
+      ...(published.status ? { status: published.status, candidate_status: "committed" } : {}),
+      branch: published.branch,
+      previous_head: published.previous_head,
+      stale: published.stale,
+      commit_created: published.commit_created,
+      index_sync: published.index_sync,
+      ...(published.diagnostic ? { diagnostic: published.diagnostic } : {}),
+    };
   }
 
   normalizeRelatedStages(workspace, values = []) {

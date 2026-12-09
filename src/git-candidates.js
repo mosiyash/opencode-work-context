@@ -6,10 +6,12 @@ import { spawnSync } from "node:child_process";
 import { ERROR_CODES, fail } from "./errors.js";
 
 const git = (root, args, options = {}) => {
+  const env = { ...process.env, ...options.env };
+  for (const name of options.unsetEnv || []) delete env[name];
   const result = spawnSync("git", args, {
     cwd: root,
     encoding: options.encoding === null ? null : "utf8",
-    env: { ...process.env, ...options.env },
+    env,
     input: options.input,
     maxBuffer: options.maxBuffer ?? 64 * 1024 * 1024,
   });
@@ -121,6 +123,129 @@ const patchFromIndex = (root, base, env) => {
 };
 
 const nulPaths = (value) => value.toString("utf8").split("\0").filter(Boolean);
+
+const indexHash = (content) => createHash("sha256").update(content).digest("hex");
+
+const ordinaryIndexPath = (root) => {
+  const result = git(root, ["rev-parse", "--git-path", "index"], { unsetEnv: ["GIT_INDEX_FILE"] });
+  return path.resolve(root, result.stdout.trim());
+};
+
+const ordinaryIndexTree = (root, index) => {
+  const result = git(root, ["write-tree"], {
+    env: { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
+    allowFailure: true,
+  });
+  return result.status === 0 ? result.stdout.trim() : null;
+};
+
+const ordinaryIndexTreeFromContent = (root, index, content) => {
+  const temporary = path.join(path.dirname(index), `.work-context-index-${process.pid}-${Date.now()}-${indexHash(content).slice(0, 12)}`);
+  let descriptor;
+  try {
+    descriptor = fs.openSync(temporary, "wx", 0o600);
+    fs.writeFileSync(descriptor, content);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    return ordinaryIndexTree(root, temporary);
+  } finally {
+    if (descriptor !== undefined) try { fs.closeSync(descriptor); } catch {}
+    try { fs.rmSync(temporary); } catch {}
+  }
+};
+
+const stagedPaths = (root, head, index) => {
+  const result = git(root, ["diff", "--cached", "--name-only", "-z", head, "--"], {
+    env: { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
+    encoding: null,
+    allowFailure: true,
+  });
+  return nulPaths(result.stdout || Buffer.alloc(0));
+};
+
+function blockedIndex(message, details = {}) {
+  fail(ERROR_CODES.COMMIT_BLOCKED_INDEX_CHANGED, message, {
+    status: ERROR_CODES.COMMIT_BLOCKED_INDEX_CHANGED,
+    commit_created: false,
+    index_sync: { status: details.reason === "preexisting_staging" ? "blocked_preexisting_staging" : "not_needed" },
+    ...details,
+  });
+}
+
+export function preflightOrdinaryIndex(projectRoot, head = undefined) {
+  const repository = repositoryState(projectRoot);
+  head ||= repository.head;
+  const index = ordinaryIndexPath(repository.root);
+  const lock = `${index}.lock`;
+  if (fs.existsSync(lock)) blockedIndex("The ordinary Git index is locked by another process", { reason: "index_locked" });
+  let content;
+  try { content = fs.readFileSync(index); }
+  catch (error) { blockedIndex("The ordinary Git index is unavailable or unreadable", { reason: "index_unreadable", cause: error.code || error.message }); }
+  const tree = ordinaryIndexTree(repository.root, index);
+  const headTreeResult = git(repository.root, ["rev-parse", `${head}^{tree}`], { allowFailure: true });
+  const diff = git(repository.root, ["diff", "--cached", "--quiet", head, "--"], {
+    env: { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
+    allowFailure: true,
+  });
+  if (!tree || headTreeResult.status !== 0 || diff.status > 1) {
+    blockedIndex("The ordinary Git index could not be validated", { reason: "index_unreadable" });
+  }
+  const headTree = headTreeResult.stdout.trim();
+  if (tree !== headTree || diff.status === 1) {
+    blockedIndex("Pre-existing staged changes block exact candidate publication", {
+      reason: "preexisting_staging",
+      staged_paths: stagedPaths(repository.root, head, index),
+      index_tree: tree,
+      head_tree: headTree,
+    });
+  }
+  return { index, lock, content, content_hash: indexHash(content), tree, head, head_tree: headTree };
+}
+
+const ordinaryIndexUnchanged = (root, fingerprint) => {
+  let content;
+  try { content = fs.readFileSync(fingerprint.index); } catch { return false; }
+  return indexHash(content) === fingerprint.content_hash
+    && content.equals(fingerprint.content)
+    && ordinaryIndexTreeFromContent(root, fingerprint.index, content) === fingerprint.tree;
+};
+
+function synchronizeOrdinaryIndex(root, fingerprint, publication, options = {}) {
+  options.beforeIndexSync?.(publication);
+  let descriptor;
+  let ownsLock = false;
+  try {
+    try {
+      descriptor = fs.openSync(fingerprint.lock, "wx", 0o666);
+      ownsLock = true;
+    } catch (error) {
+      if (error.code === "EEXIST") return { status: "skipped_concurrent_change", reason: "index_locked" };
+      throw error;
+    }
+    if (!ordinaryIndexUnchanged(root, fingerprint)) return { status: "skipped_concurrent_change", reason: "index_changed" };
+    options.failIndexSync?.(publication);
+    const content = withTemporaryIndex(root, publication.commit, (env) => fs.readFileSync(env.GIT_INDEX_FILE));
+    fs.writeFileSync(descriptor, content);
+    fs.fsyncSync(descriptor);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(fingerprint.lock, fingerprint.index);
+    ownsLock = false;
+    const cached = git(root, ["diff", "--cached", "--quiet", publication.commit, "--"], {
+      env: { GIT_INDEX_FILE: fingerprint.index, GIT_OPTIONAL_LOCKS: "0" },
+      allowFailure: true,
+    });
+    if (cached.status !== 0 || ordinaryIndexTree(root, fingerprint.index) !== publication.tree) {
+      throw new Error("The synchronized ordinary index does not match the published commit");
+    }
+    return { status: "synced", previous_tree: fingerprint.tree, new_tree: publication.tree };
+  } catch (error) {
+    return { status: "failed", previous_tree: fingerprint.tree, new_tree: publication.tree, error: error.message };
+  } finally {
+    if (descriptor !== undefined) try { fs.closeSync(descriptor); } catch {}
+    if (ownsLock) try { fs.rmSync(fingerprint.lock); } catch {}
+  }
+}
 const unsafeName = (relative) => {
   const parts = relative.split("/");
   const name = parts.at(-1).toLowerCase();
@@ -307,6 +432,7 @@ export function commitPatch(root, base, patchText, message, options = {}) {
   const repository = repositoryState(root);
   if (options.expectedHead && repository.head !== options.expectedHead) fail(ERROR_CODES.COMMIT_ALL_STALE_PLAN, "Git HEAD no longer matches the confirmed commit-all plan", { expected_head: options.expectedHead, actual_head: repository.head });
   const branch = currentBranch(repository.root);
+  const ordinaryIndex = preflightOrdinaryIndex(repository.root, repository.head);
   const baseCheck = git(repository.root, ["cat-file", "-e", `${base}^{commit}`], { allowFailure: true });
   if (baseCheck.status !== 0) fail(ERROR_CODES.CANDIDATE_STALE_BASE, "Candidate base commit is unavailable", { base });
 
@@ -328,15 +454,47 @@ export function commitPatch(root, base, patchText, message, options = {}) {
     if (commitResult.status !== 0) fail(ERROR_CODES.CANDIDATE_COMMIT_FAILED, "Cannot create candidate commit", { stderr: commitResult.stderr.trim() });
     const commit = commitResult.stdout.trim();
     options.beforeUpdateRef?.({ branch, commit, head: repository.head });
+    if (!ordinaryIndexUnchanged(repository.root, ordinaryIndex)) {
+      blockedIndex("The ordinary Git index changed before candidate publication", { reason: "index_changed" });
+    }
     const updated = git(repository.root, ["update-ref", branch, commit, repository.head], { allowFailure: true });
     if (updated.status !== 0) fail(ERROR_CODES.CANDIDATE_REF_RACE, "Branch changed while publishing the candidate", {
       branch,
       expectedHead: repository.head,
       stderr: updated.stderr.trim(),
     });
-    const publication = { branch, previous_head: repository.head, commit, stale: repository.head !== base };
+    const parent = git(repository.root, ["rev-parse", `${commit}^`]).stdout.trim();
+    const committedTree = git(repository.root, ["rev-parse", `${commit}^{tree}`]).stdout.trim();
+    const currentHead = git(repository.root, ["rev-parse", "HEAD"]).stdout.trim();
+    if (!commitExists(repository.root, commit) || parent !== repository.head || committedTree !== tree || currentHead !== commit) {
+      fail(ERROR_CODES.CANDIDATE_COMMIT_FAILED, "Created candidate commit failed post-publication verification", {
+        commit_created: true,
+        commit_hash: commit,
+        expected_parent: repository.head,
+        actual_parent: parent,
+        expected_tree: tree,
+        actual_tree: committedTree,
+        current_head: currentHead,
+      });
+    }
+    const publication = { branch, previous_head: repository.head, commit, tree, stale: repository.head !== base };
     options.afterUpdateRef?.(publication);
-    return publication;
+    const indexSync = synchronizeOrdinaryIndex(repository.root, ordinaryIndex, publication, options);
+    if (indexSync.status === "skipped_concurrent_change") return {
+      ...publication,
+      status: ERROR_CODES.COMMIT_CREATED_INDEX_CHANGED,
+      commit_created: true,
+      index_sync: indexSync,
+      diagnostic: "The commit was created, but the ordinary index changed concurrently and was left untouched. Do not retry the commit; inspect HEAD and the ordinary index read-only.",
+    };
+    if (indexSync.status === "failed") return {
+      ...publication,
+      status: ERROR_CODES.COMMIT_CREATED_INDEX_SYNC_FAILED,
+      commit_created: true,
+      index_sync: indexSync,
+      diagnostic: "The commit was created, but ordinary-index synchronization failed. Do not retry or amend the commit; inspect HEAD and the ordinary index read-only.",
+    };
+    return { ...publication, commit_created: true, index_sync: indexSync };
   });
 }
 

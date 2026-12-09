@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 3,
+  "revision": 4,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T05:50:26.111Z",
+  "updated_at": "2026-12-09T05:54:13.201Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -61,6 +61,14 @@
       {
         "id": "04c47d61-d8ee-4d1d-b631-f99a55f44203",
         "text": "Use Git read-tree against a temporary index built for the new HEAD, then publish it through the ordinary index lock after rechecking the preflight fingerprint; this updates only the index and preserves all working-tree and untracked content."
+      },
+      {
+        "id": "2e88819c-39f7-4722-9e80-9a11e85a5ac9",
+        "text": "Created-but-unsynced index outcomes are returned as successful structured commit results rather than thrown errors so core transaction compensation cannot roll back or retry an already-created commit."
+      },
+      {
+        "id": "33e40060-6ff1-4fe4-9e3d-ecf8b78eaf0b",
+        "text": "The optimistic guard combines byte-for-byte index content with the logical index tree; synchronization takes the native index lock, rechecks the guard, builds the new index via read-tree in isolation, fsyncs the lock file, and atomically renames it without touching the worktree."
       }
     ],
     "blockers": [],
@@ -68,6 +76,18 @@
       {
         "id": "563b5201-b877-4b72-81e0-620ff617da2f",
         "text": "Inspected Work Context candidate publication, candidate store lifecycle, completion-index handling, candidate tests, ADR-0006/0015, README, structured tool definition, and the standalone commit-candidate helper and tests."
+      },
+      {
+        "id": "21bcfab3-b722-490d-8b8a-564dc640354a",
+        "text": "Node syntax checks passed for src/git-candidates.js and src/candidates.js."
+      },
+      {
+        "id": "8a768b40-b59c-40c8-a41b-3d4bcf47d1f7",
+        "text": "Focused candidate tests for consecutive stale-base reapplication and structured tool success passed after ordinary-index synchronization was added."
+      },
+      {
+        "id": "9d5a92f4-8d90-42eb-8af9-32c409f9e725",
+        "text": "git diff --check passed for the implementation patch."
       }
     ]
   }
