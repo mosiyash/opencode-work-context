@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 11,
+  "revision": 15,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T07:18:18.408Z",
+  "updated_at": "2026-12-09T07:26:37.190Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -15,6 +15,10 @@
       {
         "id": "a6563568-738a-412a-b7f2-264285f2d7c1",
         "text": "Add fail-closed handling for pre-existing and concurrent index changes, explicit structured index-sync results, stale-index read-only diagnostics, regression tests, and authoritative contract updates."
+      },
+      {
+        "id": "680d1686-8f71-4600-969b-6bdf22a51089",
+        "text": "Publish and verify the requested patch release through the repository's trusted GitHub Actions release workflow."
       }
     ],
     "completed": [
@@ -37,6 +41,10 @@
       {
         "id": "11afb347-62ad-46aa-9fde-3e87dc769e1e",
         "text": "Run focused and required verification, review the diff for safety and contract consistency, and report residual risks."
+      },
+      {
+        "id": "d6372b8c-61a0-4d8e-bf37-86b484b3c6f3",
+        "text": "Bump the patch version, push the release commit and matching tag, monitor the trusted-publishing workflow, and verify the npm version and latest dist-tag."
       }
     ],
     "remaining": [],
@@ -139,6 +147,26 @@
       {
         "id": "cdf3fdfa-b414-4d4c-aa29-908a38759013",
         "text": "Residual risks are limited to power-loss durability because recovery-marker renames are not directory-fsynced, and a theoretical low-level ref mutation race between the final check and atomic index rename; normal process crashes, Git locking, branch switches, staged work, and worktree preservation are covered."
+      },
+      {
+        "id": "bb94d4bb-7a21-4600-b470-1e6d6d730af7",
+        "text": "Bumped package.json and package-lock.json from 0.19.1 to 0.19.2 with npm version patch --no-git-tag-version."
+      },
+      {
+        "id": "ae9a9446-16a7-43c1-9384-8377f594af54",
+        "text": "Release checks for 0.19.2 passed: npm test (447 total, 445 passed, 2 skipped), npm run test:tui (115 passed), npm run check:language (449 files), npm pack --dry-run, and git diff --check."
+      },
+      {
+        "id": "da562183-796e-4380-8d37-420df9e093a4",
+        "text": "Release commit 197aec8cd6010b880c5a409b55c41776cc949847 and tag v0.19.2 were pushed to origin/main and origin."
+      },
+      {
+        "id": "fbc7e857-4a63-4fb5-a1f3-a5676c114db9",
+        "text": "Trusted-publishing workflow run 48251336533 completed successfully: https://github.com/mosiyash/opencode-work-context/actions/runs/48251336533"
+      },
+      {
+        "id": "15d25c4c-63b5-4b2b-96dc-0e0a2fb22b62",
+        "text": "The npm registry reports opencode-work-context version 0.19.2 with latest dist-tag 0.19.2 and integrity sha512-UX+WJRgrvqpkxv72rgL8OYgCOjKxiXOM+BQIgx63lfo/KQFIood/MDt8cHEi0eaJv/BLUFywCEG/bw0d3No0VQ==."
       }
     ]
   }
