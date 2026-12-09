@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 2,
+  "revision": 3,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T05:49:04.086Z",
+  "updated_at": "2026-12-09T05:50:26.111Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -17,12 +17,13 @@
         "text": "Add fail-closed handling for pre-existing and concurrent index changes, explicit structured index-sync results, stale-index read-only diagnostics, regression tests, and authoritative contract updates."
       }
     ],
-    "completed": [],
-    "remaining": [
+    "completed": [
       {
         "id": "fbdb770b-b35b-4550-a2c4-96649f9d1517",
         "text": "Inspect the candidate commit implementation, standalone helpers/adapters, tests, and authoritative documentation to identify the shared commit and index lifecycle."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "f3aa1995-0ed7-494f-8890-06e76d686ea1",
         "text": "Implement ordinary-index preflight fingerprinting, staged-change blocking, atomic post-commit synchronization, and created-but-unsynced structured outcomes."
