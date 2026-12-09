@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 6,
+  "revision": 7,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T05:57:36.909Z",
+  "updated_at": "2026-12-09T05:58:48.770Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -25,13 +25,13 @@
       {
         "id": "f3aa1995-0ed7-494f-8890-06e76d686ea1",
         "text": "Implement ordinary-index preflight fingerprinting, staged-change blocking, atomic post-commit synchronization, and created-but-unsynced structured outcomes."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "9e2175d3-ca53-47b9-895f-a5a4c9903dcb",
         "text": "Add read-only stale-index detection and align tool/help/helper/skill/documentation contracts."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "018d17b7-5c04-424d-973c-e124d3ba0834",
         "text": "Add deterministic integration regression coverage for clean, dirty, concurrent, failure, hook, incident-reproduction, and consecutive-commit cases."
