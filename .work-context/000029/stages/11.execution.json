@@ -1,0 +1,73 @@
+{
+  "schema": 2,
+  "workspace": "000029",
+  "stage": "11",
+  "revision": 2,
+  "created_at": "2026-12-09T05:48:20.121Z",
+  "updated_at": "2026-12-09T05:49:04.086Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "6545115a-da53-4ec6-9458-be1199703341",
+        "text": "Fix exact candidate commits so a clean ordinary Git index is safely synchronized to the new HEAD without changing the working tree or overwriting staging."
+      },
+      {
+        "id": "a6563568-738a-412a-b7f2-264285f2d7c1",
+        "text": "Add fail-closed handling for pre-existing and concurrent index changes, explicit structured index-sync results, stale-index read-only diagnostics, regression tests, and authoritative contract updates."
+      }
+    ],
+    "completed": [],
+    "remaining": [
+      {
+        "id": "fbdb770b-b35b-4550-a2c4-96649f9d1517",
+        "text": "Inspect the candidate commit implementation, standalone helpers/adapters, tests, and authoritative documentation to identify the shared commit and index lifecycle."
+      },
+      {
+        "id": "f3aa1995-0ed7-494f-8890-06e76d686ea1",
+        "text": "Implement ordinary-index preflight fingerprinting, staged-change blocking, atomic post-commit synchronization, and created-but-unsynced structured outcomes."
+      },
+      {
+        "id": "9e2175d3-ca53-47b9-895f-a5a4c9903dcb",
+        "text": "Add read-only stale-index detection and align tool/help/helper/skill/documentation contracts."
+      },
+      {
+        "id": "018d17b7-5c04-424d-973c-e124d3ba0834",
+        "text": "Add deterministic integration regression coverage for clean, dirty, concurrent, failure, hook, incident-reproduction, and consecutive-commit cases."
+      },
+      {
+        "id": "11afb347-62ad-46aa-9fde-3e87dc769e1e",
+        "text": "Run focused and required verification, review the diff for safety and contract consistency, and report residual risks."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "cce873f3-e7b2-43d3-812a-01bd27e68133",
+        "text": "Use the requested fail-closed policy: do not preserve or rebase pre-existing staged changes; block before commit instead."
+      },
+      {
+        "id": "f8b23276-f59b-4d4d-a9ab-2293598f2204",
+        "text": "Never modify working-tree, untracked, or ignored files during index synchronization, and never retry a commit after HEAD may have advanced."
+      },
+      {
+        "id": "55ae57e1-374c-4b4a-a917-1775b91dfdc1",
+        "text": "Work Context commitPatch currently advances the branch with an isolated index but never synchronizes the ordinary index; existing tests incorrectly assert byte-for-byte preservation after successful HEAD advancement."
+      },
+      {
+        "id": "80181a7b-fab2-48b7-b258-6bf4af9b82a3",
+        "text": "The standalone Python helper already uses an ordinary index content fingerprint plus .git/index.lock and an atomic lock rename, but only path-scoped reset; Work Context needs a shared full-index tree sync contract suitable for arbitrary candidate commits."
+      },
+      {
+        "id": "04c47d61-d8ee-4d1d-b631-f99a55f44203",
+        "text": "Use Git read-tree against a temporary index built for the new HEAD, then publish it through the ordinary index lock after rechecking the preflight fingerprint; this updates only the index and preserves all working-tree and untracked content."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "563b5201-b877-4b72-81e0-620ff617da2f",
+        "text": "Inspected Work Context candidate publication, candidate store lifecycle, completion-index handling, candidate tests, ADR-0006/0015, README, structured tool definition, and the standalone commit-candidate helper and tests."
+      }
+    ]
+  }
+}
