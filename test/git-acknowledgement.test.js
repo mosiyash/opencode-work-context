@@ -243,6 +243,34 @@ test("per-item completion rejects an active Git operation before changing execut
   } finally { cleanup(root); }
 });
 
+test("per-item completion retains recovery state when the checked-out branch changes after publication", () => {
+  const root = makeRepository();
+  try {
+    const context = WorkContext.open(root, { actor: "test" });
+    context.createWorkspace("Branch switch", { workspace: "990007", sessionId: "planning", mode: "startup" });
+    context.handoff("990007", "01", "planning");
+    context.addStage("990007", "Implementation", { prompt: "Implement Current." });
+    context.setWorkspaceCommitMode("990007", "per_item");
+    context.startSession("990007", "02", { sessionId: "implementation", opencodeSessionId: "oc-implementation-switch" });
+    const execution = context.replaceStageExecution("990007", "02", "implementation", 0, { remaining: ["Change app"] }).data;
+    const publication = commit(root, "published work");
+    context.acknowledgeCommit("990007", "02", "implementation", publication);
+
+    const completed = context.completeCurrentExecution("990007", "02", "implementation", execution.revision, {
+      beforeCompletionIndexSync: (published) => {
+        git(root, ["update-ref", "refs/heads/switched", published.previous_head]);
+        git(root, ["symbolic-ref", "HEAD", "refs/heads/switched"]);
+      },
+    }).data;
+
+    assert.equal(git(root, ["symbolic-ref", "--short", "HEAD"]).trim(), "switched");
+    assert.equal(completed.completion_commit.index_sync.status, "blocked");
+    assert.match(completed.completion_commit.index_sync.reason, /^(?:branch|head)_changed$/);
+    assert.equal(completed.completion_commit.recovery_cleanup, "pending");
+    assert.equal(fs.existsSync(path.join(root, ".work-context", "local", "completion-publication.json")), true);
+  } finally { cleanup(root); }
+});
+
 test("per-item completion recovers the durable ledger after process termination following ref publication", () => {
   const root = makeRepository();
   try {
@@ -255,6 +283,8 @@ test("per-item completion recovers the durable ledger after process termination 
     const execution = context.replaceStageExecution("990006", "02", "implementation", 0, { remaining: ["Change app"] }).data;
     const publication = commit(root, "published work");
     context.acknowledgeCommit("990006", "02", "implementation", publication);
+    fs.writeFileSync(path.join(root, "indexed.txt"), "unrelated staged work\n");
+    git(root, ["add", "indexed.txt"]);
 
     const moduleUrl = new URL("../src/index.js", import.meta.url).href;
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
@@ -280,6 +310,8 @@ test("per-item completion recovers the durable ledger after process termination 
     assert.equal(state.current, null);
     assert.deepEqual(state.completed, ["Change app"]);
     assert.equal(git(root, ["rev-parse", "HEAD"]).trim(), completionHead);
+    assert.equal(git(root, ["diff", "--cached", "--name-only"]).trim(), "indexed.txt");
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD", "--", ".work-context/990006/stages/02.execution.json"], { stdio: "pipe" }), "");
     assert.equal(fs.existsSync(path.join(root, ".work-context", ".locks", "transaction.json")), false);
     assert.equal(fs.existsSync(path.join(root, ".work-context", "local", "completion-publication.json")), false);
   } finally { cleanup(root); }

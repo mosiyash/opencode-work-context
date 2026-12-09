@@ -96,10 +96,15 @@ function withTemporaryIndex(root, base, fn) {
   }
 }
 
-const currentBranch = (root) => {
+const attachedBranch = (root) => {
   const result = git(root, ["symbolic-ref", "--quiet", "HEAD"], { allowFailure: true });
   const branch = result.stdout.trim();
-  if (result.status !== 0 || !branch.startsWith("refs/heads/")) {
+  return result.status === 0 && branch.startsWith("refs/heads/") ? branch : null;
+};
+
+const currentBranch = (root) => {
+  const branch = attachedBranch(root);
+  if (!branch) {
     fail(ERROR_CODES.CANDIDATE_DETACHED_HEAD, "Candidate commits require an attached local branch");
   }
   return branch;
@@ -148,6 +153,29 @@ const ordinaryIndexTreeFromContent = (root, index, content) => {
     fs.closeSync(descriptor);
     descriptor = undefined;
     return ordinaryIndexTree(root, temporary);
+  } finally {
+    if (descriptor !== undefined) try { fs.closeSync(descriptor); } catch {}
+    try { fs.rmSync(temporary); } catch {}
+  }
+};
+
+const ordinaryIndexContentForCommit = (root, fingerprint, commit) => {
+  const temporary = path.join(path.dirname(fingerprint.index), `.work-context-index-sync-${process.pid}-${Date.now()}-${fingerprint.content_hash.slice(0, 12)}`);
+  let descriptor;
+  try {
+    descriptor = fs.openSync(temporary, "wx", 0o600);
+    fs.writeFileSync(descriptor, fingerprint.content);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    // Seed from the guarded ordinary index so Git can retain compatible index
+    // extensions and sparse/skip-worktree metadata while changing only entries
+    // required by the published tree. -i forbids working-tree updates.
+    git(root, ["read-tree", "-i", "--reset", commit], {
+      env: { GIT_INDEX_FILE: temporary, GIT_OPTIONAL_LOCKS: "0" },
+      code: ERROR_CODES.CANDIDATE_COMMIT_FAILED,
+      message: "Cannot populate the synchronized ordinary index",
+    });
+    return fs.readFileSync(temporary);
   } finally {
     if (descriptor !== undefined) try { fs.closeSync(descriptor); } catch {}
     try { fs.rmSync(temporary); } catch {}
@@ -251,10 +279,10 @@ const ordinaryIndexUnchanged = (root, fingerprint) => {
 };
 
 function synchronizeOrdinaryIndex(root, fingerprint, publication, options = {}) {
-  options.beforeIndexSync?.(publication);
   let descriptor;
   let ownsLock = false;
   try {
+    options.beforeIndexSync?.(publication);
     try {
       descriptor = fs.openSync(fingerprint.lock, "wx", 0o666);
       ownsLock = true;
@@ -262,11 +290,17 @@ function synchronizeOrdinaryIndex(root, fingerprint, publication, options = {}) 
       if (error.code === "EEXIST") return { status: "skipped_concurrent_change", reason: "index_locked" };
       throw error;
     }
+    if (attachedBranch(root) !== publication.branch) return { status: "skipped_concurrent_change", reason: "branch_changed" };
+    const publishedTip = git(root, ["rev-parse", "--verify", publication.branch], { allowFailure: true }).stdout.trim();
+    if (publishedTip !== publication.commit) return { status: "skipped_concurrent_change", reason: "head_changed" };
     if (!ordinaryIndexUnchanged(root, fingerprint)) return { status: "skipped_concurrent_change", reason: "index_changed" };
     options.failIndexSync?.(publication);
-    const content = withTemporaryIndex(root, publication.commit, (env) => fs.readFileSync(env.GIT_INDEX_FILE));
+    const content = ordinaryIndexContentForCommit(root, fingerprint, publication.commit);
     fs.writeFileSync(descriptor, content);
     fs.fsyncSync(descriptor);
+    if (attachedBranch(root) !== publication.branch) return { status: "skipped_concurrent_change", reason: "branch_changed" };
+    const tipBeforeRename = git(root, ["rev-parse", "--verify", publication.branch], { allowFailure: true }).stdout.trim();
+    if (tipBeforeRename !== publication.commit) return { status: "skipped_concurrent_change", reason: "head_changed" };
     fs.closeSync(descriptor);
     descriptor = undefined;
     fs.renameSync(fingerprint.lock, fingerprint.index);
@@ -285,6 +319,39 @@ function synchronizeOrdinaryIndex(root, fingerprint, publication, options = {}) 
     if (descriptor !== undefined) try { fs.closeSync(descriptor); } catch {}
     if (ownsLock) try { fs.rmSync(fingerprint.lock); } catch {}
   }
+}
+
+export function synchronizePublishedIndex(projectRoot, prepared, options = {}) {
+  if (!prepared?.fingerprint || !prepared?.publication) fail(ERROR_CODES.INVALID_ARGUMENT, "A verified published-index synchronization token is required");
+  return synchronizeOrdinaryIndex(projectRoot, prepared.fingerprint, prepared.publication, options);
+}
+
+export function recoverPublishedIndex(projectRoot, pending) {
+  const repository = repositoryState(projectRoot);
+  if (!pending || pending.schema !== 1 || typeof pending.branch !== "string" || !pending.branch.startsWith("refs/heads/")
+    || !/^[0-9a-f]{40,64}$/.test(pending.commit || "") || !/^[0-9a-f]{40,64}$/.test(pending.previous_head || "")
+    || !/^[0-9a-f]{64}$/.test(pending.content_hash || "") || !/^[0-9a-f]{40,64}$/.test(pending.index_tree || "")) {
+    fail(ERROR_CODES.STORAGE_ERROR, "Invalid pending ordinary-index synchronization record");
+  }
+  const tipResult = git(repository.root, ["rev-parse", "--verify", pending.branch], { allowFailure: true });
+  if (tipResult.status !== 0) return { status: "not_needed", reason: "branch_unavailable" };
+  const tip = tipResult.stdout.trim();
+  if (!isCommitAncestor(repository.root, pending.commit, tip)) return { status: "not_needed", reason: "commit_not_reachable" };
+  const index = ordinaryIndexPath(repository.root);
+  let content;
+  try { content = fs.readFileSync(index); }
+  catch (error) { return { status: "failed", reason: "index_unreadable", error: error.code || error.message }; }
+  if (indexHash(content) !== pending.content_hash || ordinaryIndexTreeFromContent(repository.root, index, content) !== pending.index_tree) {
+    return { status: "skipped_concurrent_change", reason: "index_changed" };
+  }
+  const tree = git(repository.root, ["rev-parse", `${tip}^{tree}`]).stdout.trim();
+  return synchronizeOrdinaryIndex(repository.root, {
+    index,
+    lock: `${index}.lock`,
+    content,
+    content_hash: pending.content_hash,
+    tree: pending.index_tree,
+  }, { branch: pending.branch, previous_head: pending.previous_head, commit: tip, tree });
 }
 const unsafeName = (relative) => {
   const parts = relative.split("/");
@@ -472,7 +539,7 @@ export function commitPatch(root, base, patchText, message, options = {}) {
   const repository = repositoryState(root);
   if (options.expectedHead && repository.head !== options.expectedHead) fail(ERROR_CODES.COMMIT_ALL_STALE_PLAN, "Git HEAD no longer matches the confirmed commit-all plan", { expected_head: options.expectedHead, actual_head: repository.head });
   const branch = currentBranch(repository.root);
-  const ordinaryIndex = preflightOrdinaryIndex(repository.root, repository.head);
+  const ordinaryIndex = options.indexSyncMode === "deferred_paths" ? null : preflightOrdinaryIndex(repository.root, repository.head);
   const baseCheck = git(repository.root, ["cat-file", "-e", `${base}^{commit}`], { allowFailure: true });
   if (baseCheck.status !== 0) fail(ERROR_CODES.CANDIDATE_STALE_BASE, "Candidate base commit is unavailable", { base });
 
@@ -493,8 +560,13 @@ export function commitPatch(root, base, patchText, message, options = {}) {
     });
     if (commitResult.status !== 0) fail(ERROR_CODES.CANDIDATE_COMMIT_FAILED, "Cannot create candidate commit", { stderr: commitResult.stderr.trim() });
     const commit = commitResult.stdout.trim();
-    options.beforeUpdateRef?.({ branch, commit, head: repository.head });
-    if (!ordinaryIndexUnchanged(repository.root, ordinaryIndex)) {
+    options.beforeUpdateRef?.({
+      branch,
+      commit,
+      head: repository.head,
+      index_sync_guard: ordinaryIndex ? { content_hash: ordinaryIndex.content_hash, tree: ordinaryIndex.tree } : null,
+    });
+    if (ordinaryIndex && !ordinaryIndexUnchanged(repository.root, ordinaryIndex)) {
       blockedIndex("The ordinary Git index changed before candidate publication", { reason: "index_changed" });
     }
     const updated = git(repository.root, ["update-ref", branch, commit, repository.head], { allowFailure: true });
@@ -503,6 +575,9 @@ export function commitPatch(root, base, patchText, message, options = {}) {
       expectedHead: repository.head,
       stderr: updated.stderr.trim(),
     });
+    const publication = { branch, previous_head: repository.head, commit, tree, stale: repository.head !== base };
+    options.afterUpdateRef?.(publication);
+    options.failPostPublicationVerification?.(publication);
     const parent = git(repository.root, ["rev-parse", `${commit}^`]).stdout.trim();
     const committedTree = git(repository.root, ["rev-parse", `${commit}^{tree}`]).stdout.trim();
     const currentHead = git(repository.root, ["rev-parse", "HEAD"]).stdout.trim();
@@ -517,8 +592,11 @@ export function commitPatch(root, base, patchText, message, options = {}) {
         current_head: currentHead,
       });
     }
-    const publication = { branch, previous_head: repository.head, commit, tree, stale: repository.head !== base };
-    options.afterUpdateRef?.(publication);
+    if (!ordinaryIndex) return { ...publication, commit_created: true, index_sync: { status: "not_needed" } };
+    if (options.deferIndexSync) {
+      options.afterVerifiedPublication?.({ fingerprint: ordinaryIndex, publication });
+      return { ...publication, commit_created: true, index_sync: { status: "not_needed" } };
+    }
     const indexSync = synchronizeOrdinaryIndex(repository.root, ordinaryIndex, publication, options);
     if (indexSync.status === "skipped_concurrent_change") return {
       ...publication,
@@ -548,7 +626,7 @@ export function rollbackCommitRef(root, publication) {
   });
 }
 
-export function syncIndexPaths(projectRoot, values) {
+export function syncIndexPaths(projectRoot, values, options = {}) {
   const repository = repositoryState(projectRoot);
   if (!Array.isArray(values) || !values.length) fail(ERROR_CODES.INVALID_ARGUMENT, "At least one index path is required");
   const paths = [...new Set(values.map((value) => {
@@ -559,8 +637,58 @@ export function syncIndexPaths(projectRoot, values) {
   }))].sort();
   const safety = gitPublicationSafety(repository.root);
   if (!safety.safe) return { status: "blocked", head: repository.head, paths, reason: safety.operation ? "git_operation" : "unmerged_index" };
-  const synced = git(repository.root, ["reset", "--quiet", repository.head, "--", ...paths], { allowFailure: true });
-  return synced.status === 0
-    ? { status: "synced", head: repository.head, paths }
-    : { status: "blocked", head: repository.head, paths, stderr: synced.stderr.trim() };
+  const targetHead = options.targetHead || repository.head;
+  const expectedHead = options.expectedHead;
+  const expectedBranch = options.expectedBranch;
+  const index = ordinaryIndexPath(repository.root);
+  const lock = `${index}.lock`;
+  let before;
+  try { before = fs.readFileSync(index); }
+  catch (error) { return { status: "blocked", head: targetHead, paths, reason: "index_unreadable", error: error.code || error.message }; }
+  let descriptor;
+  let ownsLock = false;
+  const temporary = path.join(path.dirname(index), `.work-context-index-paths-${process.pid}-${Date.now()}-${indexHash(before).slice(0, 12)}`);
+  try {
+    try {
+      descriptor = fs.openSync(lock, "wx", 0o666);
+      ownsLock = true;
+    } catch (error) {
+      return { status: "blocked", head: targetHead, paths, reason: error.code === "EEXIST" ? "index_locked" : "index_lock_failed", error: error.code || error.message };
+    }
+    const current = fs.readFileSync(index);
+    if (!current.equals(before)) return { status: "blocked", head: targetHead, paths, reason: "index_changed" };
+    if (expectedBranch && attachedBranch(repository.root) !== expectedBranch) return { status: "blocked", head: targetHead, paths, reason: "branch_changed" };
+    if (expectedBranch && git(repository.root, ["rev-parse", "--verify", expectedBranch], { allowFailure: true }).stdout.trim() !== targetHead) {
+      return { status: "blocked", head: targetHead, paths, reason: "head_changed" };
+    }
+    if (repositoryState(repository.root).head !== targetHead) return { status: "blocked", head: targetHead, paths, reason: "head_changed" };
+    fs.writeFileSync(temporary, current, { mode: 0o600, flag: "wx" });
+    const env = { GIT_INDEX_FILE: temporary, GIT_OPTIONAL_LOCKS: "0" };
+    const already = git(repository.root, ["diff", "--cached", "--quiet", targetHead, "--", ...paths], { env, allowFailure: true });
+    if (already.status === 0) return { status: "not_needed", head: targetHead, paths };
+    if (!expectedHead) return { status: "blocked", head: targetHead, paths, reason: "expected_head_required" };
+    const expected = git(repository.root, ["diff", "--cached", "--quiet", expectedHead, "--", ...paths], { env, allowFailure: true });
+    if (expected.status !== 0) return { status: "blocked", head: targetHead, paths, reason: "selected_paths_changed" };
+    const synced = git(repository.root, ["reset", "--quiet", targetHead, "--", ...paths], { env, allowFailure: true });
+    if (synced.status !== 0) return { status: "blocked", head: targetHead, paths, reason: "reset_failed", stderr: synced.stderr.trim() };
+    const content = fs.readFileSync(temporary);
+    fs.writeFileSync(descriptor, content);
+    fs.fsyncSync(descriptor);
+    if (expectedBranch && attachedBranch(repository.root) !== expectedBranch) return { status: "blocked", head: targetHead, paths, reason: "branch_changed" };
+    if (expectedBranch && git(repository.root, ["rev-parse", "--verify", expectedBranch], { allowFailure: true }).stdout.trim() !== targetHead) {
+      return { status: "blocked", head: targetHead, paths, reason: "head_changed" };
+    }
+    if (repositoryState(repository.root).head !== targetHead) return { status: "blocked", head: targetHead, paths, reason: "head_changed" };
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(lock, index);
+    ownsLock = false;
+    return { status: "synced", head: targetHead, paths };
+  } catch (error) {
+    return { status: "blocked", head: targetHead, paths, reason: "index_sync_failed", error: error.code || error.message };
+  } finally {
+    if (descriptor !== undefined) try { fs.closeSync(descriptor); } catch {}
+    if (ownsLock) try { fs.rmSync(lock); } catch {}
+    try { fs.rmSync(temporary); } catch {}
+  }
 }

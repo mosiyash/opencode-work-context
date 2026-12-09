@@ -15,13 +15,31 @@ import { doctorDelivery as runDeliveryDoctor } from "./delivery-doctor.js";
 import { applyExecutionItemPatch, applyExecutionTextPatchItems, assertExecutionSize, EXECUTION_SECTIONS, executionInputUsesItems, executionItems, executionItemsFromState, executionPatchUsesItems, executionReadModel, executionSchemaFor, normalizeExecutionItemState, normalizeExecutionState } from "./stage-execution.js";
 import { CAPABILITY_CLASSIFICATIONS, CAPABILITY_DEPTHS, CAPABILITY_PROFILES, capabilityProfileMode, capabilityRecommendations, configureCapabilityMappings, readCapabilityMappings, resetCapabilityMappings, validateCapabilityMappings } from "./capability-profiles.js";
 import { acknowledgeGitCommit, gitPublicationReceipt, initializeGitCheckpoint } from "./git-acknowledgement.js";
-import { acquireGitIndexGuard, capturePaths, commitPatch, gitPublicationSafety, isCommitAncestor, isCommitReachableFromRef, repositoryState, rollbackCommitRef, syncIndexPaths } from "./git-candidates.js";
+import { acquireGitIndexGuard, capturePaths, commitPatch, gitPublicationSafety, isCommitAncestor, isCommitReachableFromRef, recoverPublishedIndex, repositoryState, rollbackCommitRef, syncIndexPaths, synchronizePublishedIndex } from "./git-candidates.js";
 import { enqueueIntegrationNotice } from "./integration-notices.js";
 import { DependencyHandoffStore } from "./dependency-handoffs.js";
 import { commandHelp } from "./command-help.js";
 import { ResearchStore, normalizeResearchSession } from "./research.js";
 
 const actor = (options) => options.actor || "OpenCode";
+const indexSyncDiagnostic = (status) => status === "skipped_concurrent_change"
+  ? "The commit was created, but the ordinary index changed concurrently and was left untouched. Do not retry the commit; inspect HEAD and the ordinary index read-only."
+  : "The commit was created, but ordinary-index synchronization failed. Do not retry or amend the commit; inspect HEAD and the ordinary index read-only.";
+const candidateCommitIndexResult = (data, indexSync) => {
+  if (indexSync.status === "synced") return { ...data, commit_created: true, index_sync: indexSync };
+  const status = indexSync.status === "skipped_concurrent_change"
+    ? ERROR_CODES.COMMIT_CREATED_INDEX_CHANGED
+    : ERROR_CODES.COMMIT_CREATED_INDEX_SYNC_FAILED;
+  return { ...data, status, candidate_status: "committed", commit_created: true, index_sync: indexSync, diagnostic: indexSyncDiagnostic(indexSync.status) };
+};
+const commitAllIndexResult = (data, indexSync) => {
+  const base = { ...data, commit_created: true, index_sync: indexSync };
+  if (indexSync.status === "synced") return base;
+  const status = indexSync.status === "skipped_concurrent_change"
+    ? ERROR_CODES.COMMIT_CREATED_INDEX_CHANGED
+    : ERROR_CODES.COMMIT_CREATED_INDEX_SYNC_FAILED;
+  return { ...base, status, candidate_status: "committed", diagnostic: indexSyncDiagnostic(indexSync.status) };
+};
 const completionGitErrorCodes = new Set([
   ERROR_CODES.GIT_UNAVAILABLE,
   ERROR_CODES.NOT_GIT_REPOSITORY,
@@ -64,6 +82,24 @@ const readCompletionPublication = (storage) => {
     || typeof value.publication.branch !== "string" || !value.publication.branch.startsWith("refs/heads/")
     || !value.record || value.record.workspace !== value.workspace || value.record.stage !== value.stage) {
     fail(ERROR_CODES.STORAGE_ERROR, "Invalid completion publication recovery record");
+  }
+  return value;
+};
+const indexSyncPublicationFile = (storage) => path.join(storage.personalRoot, "index-sync-publication.json");
+const writeIndexSyncPublication = (storage, value) => atomicWrite(indexSyncPublicationFile(storage), `${JSON.stringify(value, null, 2)}\n`);
+const clearIndexSyncPublication = (storage) => fs.rmSync(indexSyncPublicationFile(storage), { force: true });
+const readIndexSyncPublication = (storage) => {
+  const file = indexSyncPublicationFile(storage);
+  if (!fs.existsSync(file)) return null;
+  let value;
+  try { value = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch { fail(ERROR_CODES.STORAGE_ERROR, "Invalid pending ordinary-index synchronization record"); }
+  if (!value || value.schema !== 1 || typeof value.branch !== "string" || !value.branch.startsWith("refs/heads/")
+    || !/^[0-9a-f]{40,64}$/.test(value.commit || "") || !/^[0-9a-f]{40,64}$/.test(value.previous_head || "")
+    || !/^[0-9a-f]{64}$/.test(value.content_hash || "") || !/^[0-9a-f]{40,64}$/.test(value.index_tree || "")
+    || (value.candidate_record !== undefined && (!value.candidate_record || typeof value.candidate_record !== "object"))
+    || (value.candidate_patch !== undefined && typeof value.candidate_patch !== "string")) {
+    fail(ERROR_CODES.STORAGE_ERROR, "Invalid pending ordinary-index synchronization record");
   }
   return value;
 };
@@ -294,16 +330,39 @@ export class WorkContext {
     return withLock(this.storage.lockPath("write"), () => {
       this.storage.assertNoSymlinks();
       const pendingCompletion = readCompletionPublication(this.storage);
+      const pendingIndexSync = readIndexSyncPublication(this.storage);
       if (pendingCompletion) {
         const reachable = isCommitReachableFromRef(this.storage.projectRoot, pendingCompletion.publication.commit, pendingCompletion.publication.branch);
         this.storage.recoverTransaction();
-        if (reachable) this.storage.writeStageExecution(pendingCompletion.workspace, pendingCompletion.stage, pendingCompletion.record);
+        writeCompletionPublication(this.storage, pendingCompletion);
+        if (reachable) {
+          this.storage.writeStageExecution(pendingCompletion.workspace, pendingCompletion.stage, pendingCompletion.record);
+          const indexSync = syncIndexPaths(this.storage.projectRoot, [this.storage.stageExecutionFile(pendingCompletion.workspace, pendingCompletion.stage)], {
+            expectedHead: pendingCompletion.publication.previous_head,
+            targetHead: pendingCompletion.publication.commit,
+            expectedBranch: pendingCompletion.publication.branch,
+          });
+          if (!["synced", "not_needed"].includes(indexSync.status)) {
+            fail(ERROR_CODES.EXECUTION_COMPLETION_UNSAFE_GIT_STATE, "Recovered completion commit still requires safe ordinary-index synchronization", { index_sync: indexSync });
+          }
+        }
         clearCompletionPublication(this.storage);
       } else this.storage.recoverTransaction();
+      if (pendingIndexSync) {
+        writeIndexSyncPublication(this.storage, pendingIndexSync);
+        const reachable = isCommitReachableFromRef(this.storage.projectRoot, pendingIndexSync.commit, pendingIndexSync.branch);
+        if (reachable && pendingIndexSync.candidate_record) this.candidates().write(pendingIndexSync.candidate_record, pendingIndexSync.candidate_patch ?? null);
+        const indexSync = recoverPublishedIndex(this.storage.projectRoot, pendingIndexSync);
+        if (indexSync.status === "failed" || indexSync.reason === "index_locked") {
+          fail(ERROR_CODES.CANDIDATE_COMMIT_FAILED, "Pending ordinary-index synchronization could not be recovered safely", { index_sync: indexSync });
+        }
+        clearIndexSyncPublication(this.storage);
+      }
       this.storage.assertNoSymlinks();
       const snapshot = this.storage.snapshot();
       this.storage.writeTransaction(snapshot);
-      try { const result = fn(); this.storage.clearTransaction(); return result; }
+      let result;
+      try { result = fn(); this.storage.clearTransaction(); }
       catch (error) {
         let resolution;
         try { resolution = options.onFailure?.(error); }
@@ -312,6 +371,7 @@ export class WorkContext {
         this.storage.clearTransaction();
         throw resolution?.error || error;
       }
+      return options.afterCommit ? options.afterCommit(result) : result;
     }, { session: this.options.sessionId, owner: actor(this.options) });
   }
 
@@ -590,19 +650,42 @@ export class WorkContext {
     // Operations needing both locks always acquire candidate-git before write.
     return withLock(this.storage.lockPath("candidate-git"), () => {
       let publication;
+      let preparedIndexSync;
+      let indexSync;
+      let result;
       try {
-        const result = this.transact("candidate-commit", () => this.result(this.candidates().commit(workspace, candidate, message, {
+        result = this.transact("candidate-commit", () => this.result(this.candidates().commit(workspace, candidate, message, {
           ...options,
+          deferIndexSync: true,
+          afterVerifiedPublication: (prepared) => { preparedIndexSync = prepared; },
+          beforeUpdateRef: (pending) => {
+            if (pending.index_sync_guard) writeIndexSyncPublication(this.storage, {
+              schema: 1,
+              branch: pending.branch,
+              commit: pending.commit,
+              previous_head: pending.head,
+              content_hash: pending.index_sync_guard.content_hash,
+              index_tree: pending.index_sync_guard.tree,
+              candidate_record: pending.candidate_record,
+              candidate_patch: pending.candidate_patch,
+            });
+            options.beforeUpdateRef?.(pending);
+          },
           afterUpdateRef: (published) => {
             publication = published;
             options.afterUpdateRef?.(published);
           },
-        }), ["local:candidates"]));
-        const noticeDelivery = enqueueCoverageNotices(this.storage, publication);
-        return publication?.candidate_record?.coverage ? { ...result, data: { ...result.data, notice_delivery: noticeDelivery } } : result;
+        }), ["local:candidates"]), {
+          afterCommit: (transactionResult) => {
+            try { indexSync = synchronizePublishedIndex(this.storage.projectRoot, preparedIndexSync, options); }
+            catch (error) { indexSync = { status: "failed", error: error.code || error.message }; }
+            if (indexSync.status !== "failed") try { clearIndexSyncPublication(this.storage); } catch {}
+            return transactionResult;
+          },
+        });
       } catch (error) {
         if (publication) {
-          try { rollbackCommitRef(this.storage.projectRoot, publication); }
+          try { rollbackCommitRef(this.storage.projectRoot, publication); clearIndexSyncPublication(this.storage); }
           catch (rollbackError) {
             const head = repositoryState(this.storage.projectRoot).head;
             if (isCommitAncestor(this.storage.projectRoot, publication.commit, head)) {
@@ -614,9 +697,21 @@ export class WorkContext {
             }
             throw rollbackError;
           }
-        }
+        } else clearIndexSyncPublication(this.storage);
         throw error;
       }
+      result = { ...result, data: candidateCommitIndexResult(result.data, indexSync) };
+      let noticeDelivery;
+      try { noticeDelivery = enqueueCoverageNotices(this.storage, publication); }
+      catch (error) {
+        noticeDelivery = {
+          status: "failed",
+          queued: 0,
+          skipped: publication?.candidate_record?.coverage?.entries?.length || 0,
+          error: error.code || error.message,
+        };
+      }
+      return publication?.candidate_record?.coverage ? { ...result, data: { ...result.data, notice_delivery: noticeDelivery } } : result;
     }, { session: this.options.sessionId, owner: actor(this.options) });
   }
 
@@ -626,14 +721,39 @@ export class WorkContext {
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("candidate-git"), () => {
       let publication;
+      let preparedIndexSync;
+      let indexSync;
+      let result;
       try {
-        return this.transact("commit-all", () => this.result(this.candidates().commitAll(workspace, expectedFingerprint, confirmation, {
+        result = this.transact("commit-all", () => this.result(this.candidates().commitAll(workspace, expectedFingerprint, confirmation, {
           ...options,
+          deferIndexSync: true,
+          afterVerifiedPublication: (prepared) => { preparedIndexSync = prepared; },
+          beforeUpdateRef: (pending) => {
+            if (pending.index_sync_guard) writeIndexSyncPublication(this.storage, {
+              schema: 1,
+              branch: pending.branch,
+              commit: pending.commit,
+              previous_head: pending.head,
+              content_hash: pending.index_sync_guard.content_hash,
+              index_tree: pending.index_sync_guard.tree,
+              candidate_record: pending.candidate_record,
+              candidate_patch: pending.candidate_patch,
+            });
+            options.beforeUpdateRef?.(pending);
+          },
           afterUpdateRef: (published) => { publication = published; options.afterUpdateRef?.(published); },
-        }), ["local:candidates"]));
+        }), ["local:candidates"]), {
+          afterCommit: (transactionResult) => {
+            try { indexSync = synchronizePublishedIndex(this.storage.projectRoot, preparedIndexSync, options); }
+            catch (error) { indexSync = { status: "failed", error: error.code || error.message }; }
+            if (indexSync.status !== "failed") try { clearIndexSyncPublication(this.storage); } catch {}
+            return transactionResult;
+          },
+        });
       } catch (error) {
         if (publication) {
-          try { rollbackCommitRef(this.storage.projectRoot, publication); }
+          try { rollbackCommitRef(this.storage.projectRoot, publication); clearIndexSyncPublication(this.storage); }
           catch (rollbackError) {
             const head = repositoryState(this.storage.projectRoot).head;
             if (isCommitAncestor(this.storage.projectRoot, publication.commit, head)) {
@@ -644,9 +764,10 @@ export class WorkContext {
             }
             throw rollbackError;
           }
-        }
+        } else clearIndexSyncPublication(this.storage);
         throw error;
       }
+      return { ...result, data: commitAllIndexResult(result.data, indexSync) };
     }, { session: this.options.sessionId, owner: actor(this.options) });
   }
 
@@ -1222,6 +1343,8 @@ export class WorkContext {
     this.storage.assertSafeRoots();
     const execute = (gitLockHeld) => {
       let completionPublication;
+      let indexSync;
+      let recoveryCleanup = "cleared";
       const result = this.transact(`stage-execution-${workspace}-${stage}`, () => {
           const stageRecord = this.storage.readStage(workspace, stage);
           if (!["planned", "in_progress"].includes(stageRecord.data.status)) fail(ERROR_CODES.INVALID_STATE, "Execution state can only change for an actionable stage", { status: stageRecord.data.status });
@@ -1272,6 +1395,7 @@ export class WorkContext {
               executionRevision: record.revision,
               publicationCommit: publication.commit_hash,
             }), {
+              indexSyncMode: "deferred_paths",
               beforeUpdateRef: (pending) => {
                 releaseIndexGuard = acquireGitIndexGuard(repository.root, {
                   code: ERROR_CODES.EXECUTION_COMPLETION_UNSAFE_GIT_STATE,
@@ -1320,14 +1444,25 @@ export class WorkContext {
               return { preserve: reachable, error: completionGitError(rollbackError) };
             }
           },
+          afterCommit: (transactionResult) => {
+            if (!completionPublication) return transactionResult;
+            try {
+              options.beforeCompletionIndexSync?.(completionPublication);
+              indexSync = syncIndexPaths(this.storage.projectRoot, [this.storage.stageExecutionFile(workspace, stage)], {
+                expectedHead: completionPublication.previous_head,
+                targetHead: completionPublication.commit,
+                expectedBranch: completionPublication.branch,
+              });
+            }
+            catch (error) { indexSync = { status: "blocked", code: error.code || "UNKNOWN", message: error.message }; }
+            if (["synced", "not_needed"].includes(indexSync.status)) {
+              try { clearCompletionPublication(this.storage); }
+              catch { recoveryCleanup = "pending"; }
+            } else recoveryCleanup = "pending";
+            return transactionResult;
+          },
         });
       if (!completionPublication) return result;
-      let recoveryCleanup = "cleared";
-      try { clearCompletionPublication(this.storage); }
-      catch { recoveryCleanup = "pending"; }
-      let indexSync;
-      try { indexSync = syncIndexPaths(this.storage.projectRoot, [this.storage.stageExecutionFile(workspace, stage)]); }
-      catch (error) { indexSync = { status: "blocked", code: error.code || "UNKNOWN", message: error.message }; }
       return {
         ...result,
         data: {

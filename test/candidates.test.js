@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import { WorkContext, readStagesSnapshot, readWorkContextSnapshot, renderStagesPanel } from "../src/index.js";
 import { ERROR_CODES } from "../src/errors.js";
@@ -480,6 +480,87 @@ test("branch ref races roll candidate metadata back to ready", () => {
   } finally { cleanup(root); }
 });
 
+test("post-publication verification failure compensates the branch before any index sync", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "app.txt"), "verification failure\n");
+    const candidate = prepareCandidate(context, root, "Verification failure", ["app.txt"]);
+    const before = {
+      head: git(root, ["rev-parse", "HEAD"]),
+      index: fs.readFileSync(path.join(root, ".git", "index")),
+      metadata: fs.readFileSync(path.join(root, ".work-context", "local", "candidates", `${candidate}.json`)),
+    };
+
+    assert.throws(() => context.commitCandidate("999901", candidate, undefined, {
+      failPostPublicationVerification: () => { throw new Error("injected verification failure"); },
+    }), /injected verification failure/);
+    assert.equal(git(root, ["rev-parse", "HEAD"]), before.head);
+    assert.deepEqual(fs.readFileSync(path.join(root, ".git", "index")), before.index);
+    assert.deepEqual(fs.readFileSync(path.join(root, ".work-context", "local", "candidates", `${candidate}.json`)), before.metadata);
+    assert.equal(context.showCandidate("999901", candidate).data.status, "ready");
+  } finally { cleanup(root); }
+});
+
+test("candidate publication recovers metadata and the ordinary index after process termination", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "app.txt"), "terminated publication\n");
+    const candidate = prepareCandidate(context, root, "Terminated publication", ["app.txt"]);
+    const beforeHead = git(root, ["rev-parse", "HEAD"]).trim();
+    const moduleUrl = new URL("../src/index.js", import.meta.url).href;
+
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { WorkContext } from ${JSON.stringify(moduleUrl)};
+      const context = WorkContext.open(${JSON.stringify(root)}, { actor: "child" });
+      context.commitCandidate("999901", ${JSON.stringify(candidate)}, undefined, {
+        afterUpdateRef: () => process.exit(73),
+      });
+    `], { encoding: "utf8" });
+
+    assert.equal(child.status, 73, child.stderr);
+    const publishedHead = git(root, ["rev-parse", "HEAD"]).trim();
+    assert.notEqual(publishedHead, beforeHead);
+    const recoveryFile = path.join(root, ".work-context", "local", "index-sync-publication.json");
+    assert.equal(fs.existsSync(recoveryFile), true);
+    assert.equal(JSON.parse(fs.readFileSync(recoveryFile, "utf8")).candidate_record.status, "committed");
+    assert.throws(() => git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }));
+
+    fs.rmSync(path.join(root, ".work-context", ".locks", "write.lock"), { recursive: true, force: true });
+    fs.rmSync(path.join(root, ".work-context", ".locks", "candidate-git.lock"), { recursive: true, force: true });
+    fs.writeFileSync(path.join(root, ".git", "index.lock"), "");
+    assert.throws(() => context.createCandidate("999901", "Blocked recovery", "Blocked recovery"), (error) => error.code === ERROR_CODES.CANDIDATE_COMMIT_FAILED);
+    assert.equal(fs.existsSync(recoveryFile), true);
+    fs.rmSync(path.join(root, ".git", "index.lock"));
+    context.createCandidate("999901", "Recovery trigger", "Recovery trigger");
+
+    assert.equal(context.showCandidate("999901", candidate).data.status, "committed");
+    assert.equal(context.showCandidate("999901", candidate).data.commit_hash, publishedHead);
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.equal(fs.existsSync(recoveryFile), false);
+  } finally { cleanup(root); }
+});
+
+test("candidate publication retains the write lock through deferred index synchronization", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "app.txt"), "locked synchronization\n");
+    const candidate = prepareCandidate(context, root, "Locked synchronization", ["app.txt"]);
+
+    const committed = context.commitCandidate("999901", candidate, undefined, {
+      beforeIndexSync: () => {
+        assert.equal(fs.existsSync(path.join(root, ".work-context", "local", "index-sync-publication.json")), true);
+        assert.throws(() => context.createCandidate("999901", "Concurrent transaction", "Concurrent transaction"), (error) => error.code === ERROR_CODES.LOCKED);
+      },
+    }).data;
+
+    assert.equal(committed.index_sync.status, "synced");
+    assert.equal(fs.existsSync(path.join(root, ".work-context", "local", "index-sync-publication.json")), false);
+  } finally { cleanup(root); }
+});
+
 test("commit creation failures leave refs, metadata, index, and worktree unchanged", () => {
   const root = makeRepository();
   try {
@@ -663,6 +744,30 @@ test("consecutive exact commits keep the index at HEAD and preserve unrelated un
   } finally { cleanup(root); }
 });
 
+test("index synchronization preserves assume-unchanged metadata and supports split indexes", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "stable.txt"), "stable\n");
+    fs.writeFileSync(path.join(root, "sparse.txt"), "sparse\n");
+    git(root, ["add", "stable.txt", "sparse.txt"]);
+    git(root, ["commit", "-qm", "add stable"]);
+    git(root, ["update-index", "--assume-unchanged", "stable.txt"]);
+    git(root, ["update-index", "--skip-worktree", "sparse.txt"]);
+    git(root, ["update-index", "--split-index"]);
+    fs.writeFileSync(path.join(root, "selected.txt"), "selected\n");
+    const candidate = prepareCandidate(context, root, "Split index", ["selected.txt"]);
+
+    const committed = context.commitCandidate("999901", candidate).data;
+
+    assert.equal(committed.index_sync.status, "synced");
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.match(git(root, ["ls-files", "-v", "--", "stable.txt"]), /^h stable\.txt$/m);
+    assert.match(git(root, ["ls-files", "-v", "--", "sparse.txt"]), /^S sparse\.txt$/m);
+    assert.match(git(root, ["rev-parse", "--shared-index-path"]).trim(), /sharedindex\.[0-9a-f]+$/);
+  } finally { cleanup(root); }
+});
+
 test("structured commit-candidate tool uses the stored candidate message", async () => {
   const root = makeRepository();
   try {
@@ -715,6 +820,41 @@ test("commit all inspects exclusions and commits one verified repository-local i
     assert.equal(git(root, ["ls-tree", "--name-only", "HEAD", "--", ".env"]), "");
     assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
     assert.equal(git(root, ["status", "--short", "--", "indexed.txt"]), " M indexed.txt\n");
+  } finally { cleanup(root); }
+});
+
+test("commit all recovers candidate metadata and the ordinary index after process termination", () => {
+  const root = makeRepository();
+  try {
+    const context = openStartup(root);
+    fs.writeFileSync(path.join(root, "app.txt"), "commit-all crash recovery\n");
+    const inspection = context.inspectCommitAll("999901").data;
+    const beforeHead = git(root, ["rev-parse", "HEAD"]).trim();
+    const moduleUrl = new URL("../src/index.js", import.meta.url).href;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { WorkContext } from ${JSON.stringify(moduleUrl)};
+      const context = WorkContext.open(${JSON.stringify(root)}, { actor: "child" });
+      context.commitAll("999901", ${JSON.stringify(inspection.fingerprint)}, "COMMIT_ALL_CONFIRMED", {
+        afterUpdateRef: () => process.exit(74),
+      });
+    `], { encoding: "utf8" });
+
+    assert.equal(child.status, 74, child.stderr);
+    const publishedHead = git(root, ["rev-parse", "HEAD"]).trim();
+    assert.notEqual(publishedHead, beforeHead);
+    const recoveryFile = path.join(root, ".work-context", "local", "index-sync-publication.json");
+    assert.equal(fs.existsSync(recoveryFile), true);
+    const pending = JSON.parse(fs.readFileSync(recoveryFile, "utf8"));
+    assert.equal(pending.candidate_record.status, "committed");
+
+    fs.rmSync(path.join(root, ".work-context", ".locks", "write.lock"), { recursive: true, force: true });
+    fs.rmSync(path.join(root, ".work-context", ".locks", "candidate-git.lock"), { recursive: true, force: true });
+    context.createCandidate("999901", "Recovery trigger", "Recovery trigger");
+
+    assert.equal(context.showCandidate("999901", pending.candidate_record.candidate).data.status, "committed");
+    assert.equal(context.showCandidate("999901", pending.candidate_record.candidate).data.commit_hash, publishedHead);
+    assert.equal(git(root, ["diff", "--cached", "--quiet", "HEAD"], { stdio: "pipe" }), "");
+    assert.equal(fs.existsSync(recoveryFile), false);
   } finally { cleanup(root); }
 });
 

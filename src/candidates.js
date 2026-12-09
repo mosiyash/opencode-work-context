@@ -377,11 +377,14 @@ export class CandidateStore {
         const { patch, ...record } = data;
         metadata = record;
         this.write(metadata);
-        options.beforeUpdateRef?.(pending);
+        options.beforeUpdateRef?.({ ...pending, candidate_record: metadata, candidate_patch: data.patch });
       },
       afterUpdateRef: (publication) => options.afterUpdateRef?.({ ...publication, candidate_record: metadata, patch: data.patch }),
       beforeIndexSync: options.beforeIndexSync,
       failIndexSync: options.failIndexSync,
+      failPostPublicationVerification: options.failPostPublicationVerification,
+      deferIndexSync: options.deferIndexSync,
+      afterVerifiedPublication: options.afterVerifiedPublication,
     });
     return {
       ...metadata,
@@ -490,9 +493,13 @@ export class CandidateStore {
     const committed = this.commit(workspace, candidate.candidate, undefined, {
       ...allowStandard,
       expectedHead: inspection.base_head,
+      beforeUpdateRef: options.beforeUpdateRef,
       afterUpdateRef: options.afterUpdateRef,
       beforeIndexSync: options.beforeIndexSync,
       failIndexSync: options.failIndexSync,
+      failPostPublicationVerification: options.failPostPublicationVerification,
+      deferIndexSync: options.deferIndexSync,
+      afterVerifiedPublication: options.afterVerifiedPublication,
     });
     const { patch, ...audit } = inspection;
     return {
