@@ -61,14 +61,18 @@ authoritative.
 - Generated-message quality is deterministic and bounded; callers can provide an
   explicit message when richer intent is required.
 - Candidate payloads remain local, hooks and signing remain bypassed, and the
-  ordinary Git index is not used for capture or publication.
+  ordinary Git index is not used to construct the commit. Existing staging
+  blocks publication; after a successful ref update, a still-clean index is
+  atomically synchronized to the new `HEAD` under the shared candidate contract.
 
 ## Alternatives considered
 
 ### Commit the ordinary index
 
-Rejected because existing staged work may be unrelated and the operation must not
-rewrite or consume the user's index.
+Rejected because existing staged work may be unrelated. The operation blocks
+rather than consuming or rebasing such staging; synchronization is limited to an
+index that was clean before publication and remains unchanged at the guarded
+post-publication update.
 
 ### Infer file ownership from stage sessions
 

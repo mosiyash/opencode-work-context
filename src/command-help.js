@@ -15,7 +15,8 @@ const TOPICS = Object.freeze({
   ]),
   candidates: Object.freeze([
     "Candidate operations require startup mode. Related stages are traceability only and never imply ownership or lifecycle authority; capture accepts either explicit complete paths or one exact unified patch.",
-    "Before committing, require a ready candidate. Publication uses an isolated Git index, revalidates state, and never advances execution or stage lifecycle.",
+    "Before committing, require a ready candidate. Publication uses an isolated Git index, revalidates state, blocks pre-existing staging, and never advances execution or stage lifecycle.",
+    "After a successful HEAD update, a still-clean ordinary index is atomically synchronized to the new HEAD without changing tracked worktree bytes or untracked files. Structured index_sync reports synced, concurrent-change, or technical-failure outcomes; never retry an already-created commit.",
     "Integration coverage requires a ready integration candidate, 2-20 explicitly selected actionable stages in effective per_item mode, a Current item for every stage, and the exact INTEGRATION_COVERAGE_CONFIRMED token. Changed snapshots return CANDIDATE_COVERAGE_STALE without Git mutation.",
     "Do not replace an exact candidate with an integration boundary without explicit user direction and proven captured, previewed, ready replacement coverage.",
   ]),

@@ -154,6 +154,44 @@ const ordinaryIndexTreeFromContent = (root, index, content) => {
   }
 };
 
+export function diagnoseOrdinaryIndex(projectRoot, options = {}) {
+  const repository = repositoryState(projectRoot);
+  const index = ordinaryIndexPath(repository.root);
+  let content;
+  try { content = fs.readFileSync(index); }
+  catch (error) {
+    return { status: "unavailable", head: repository.head, reason: "index_unreadable", error: error.code || error.message };
+  }
+  const tree = ordinaryIndexTreeFromContent(repository.root, index, content);
+  if (!tree) return { status: "unavailable", head: repository.head, reason: "index_unreadable" };
+  const headTree = git(repository.root, ["rev-parse", `${repository.head}^{tree}`]).stdout.trim();
+  const diff = git(repository.root, ["diff", "--cached", "--quiet", repository.head, "--"], {
+    env: { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
+    allowFailure: true,
+  });
+  if (tree === headTree && diff.status === 0) return { status: "clean", head: repository.head, index_tree: tree, head_tree: headTree };
+  const limit = Number.isInteger(options.ancestorLimit) && options.ancestorLimit > 0 ? Math.min(options.ancestorLimit, 500) : 100;
+  const ancestors = git(repository.root, ["rev-list", `--max-count=${limit}`, repository.head], { allowFailure: true }).stdout.trim().split("\n").filter(Boolean);
+  const ancestor = ancestors.find((commit) => git(repository.root, ["rev-parse", `${commit}^{tree}`], { allowFailure: true }).stdout.trim() === tree) || null;
+  if (diff.status === 1 && ancestor && ancestor !== repository.head) return {
+    status: "stale_ancestor",
+    head: repository.head,
+    ancestor,
+    index_tree: tree,
+    head_tree: headTree,
+    staged_paths: stagedPaths(repository.root, repository.head, index),
+    message: `Ordinary Git index is stale and matches ancestor ${ancestor}.\nHEAD is ${repository.head}.\nCandidate commits may appear as staged rollback.\nNo files were changed.`,
+    recovery: "git reset --mixed HEAD",
+  };
+  return {
+    status: diff.status === 1 ? "staged_changes" : "unavailable",
+    head: repository.head,
+    index_tree: tree,
+    head_tree: headTree,
+    staged_paths: stagedPaths(repository.root, repository.head, index),
+  };
+}
+
 const stagedPaths = (root, head, index) => {
   const result = git(root, ["diff", "--cached", "--name-only", "-z", head, "--"], {
     env: { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" },
@@ -192,11 +230,13 @@ export function preflightOrdinaryIndex(projectRoot, head = undefined) {
   }
   const headTree = headTreeResult.stdout.trim();
   if (tree !== headTree || diff.status === 1) {
-    blockedIndex("Pre-existing staged changes block exact candidate publication", {
+    const diagnosis = diagnoseOrdinaryIndex(repository.root);
+    blockedIndex(diagnosis.status === "stale_ancestor" ? diagnosis.message : "Pre-existing staged changes block exact candidate publication", {
       reason: "preexisting_staging",
       staged_paths: stagedPaths(repository.root, head, index),
       index_tree: tree,
       head_tree: headTree,
+      ...(diagnosis.status === "stale_ancestor" ? { stale_ancestor: diagnosis.ancestor, recovery: diagnosis.recovery } : {}),
     });
   }
   return { index, lock, content, content_hash: indexHash(content), tree, head, head_tree: headTree };

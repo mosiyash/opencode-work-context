@@ -884,10 +884,26 @@ base. `candidate commit` requires a ready candidate and uses its stored message;
 an optional final argument overrides that message. Publication reconstructs the
 current `HEAD` in another temporary index, reapplies a stale candidate only when
 its exact patch still applies cleanly, creates the commit, and compare-and-swaps
-the attached branch ref. Overlap, detached `HEAD`, or a ref race leaves candidate
-metadata, the worktree, the ordinary index, and the branch ref unchanged by the
-operation. Commit publication uses `git commit-tree`, so it deliberately bypasses
-Git hooks and signing rather than invoking interactive policy.
+the attached branch ref. Pre-existing staged changes block publication and are
+reported with their paths; Work Context does not rebase or preserve a staged
+patch across an exact commit. After a successful ref update, a still-clean
+ordinary index is fingerprinted again under Git's native index lock and atomically
+populated from the new `HEAD` with `read-tree`. This changes only the index:
+unrelated tracked work remains unstaged, and untracked and ignored files remain
+untouched. Tool output includes an explicit `index_sync` facet with `synced`,
+`not_needed`, `blocked_preexisting_staging`, `skipped_concurrent_change`, or
+`failed` status. A concurrent index lock or content change is never overwritten;
+the already-created commit is retained and must not be retried. Overlap, detached
+`HEAD`, or a ref race before publication leaves candidate metadata, the worktree,
+the ordinary index, and the branch ref unchanged by the operation. Commit
+publication uses `git commit-tree`, so it deliberately bypasses Git hooks and
+signing rather than invoking interactive policy.
+
+Read-only candidate preflight also recognizes an ordinary index whose logical
+tree matches a recent ancestor of `HEAD`. It reports that candidate commits may
+appear as staged rollback and that no files were changed. The operator may choose
+`git reset --mixed HEAD` to recover, but Work Context never runs that recovery
+command automatically during startup or diagnosis.
 
 If multiple stages have edited the same lines, Work Context cannot retrospectively
 separate those edits by provenance. Use an integration candidate only when the

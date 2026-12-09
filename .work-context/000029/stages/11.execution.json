@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 5,
+  "revision": 6,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T05:55:51.477Z",
+  "updated_at": "2026-12-09T05:57:36.909Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -69,6 +69,14 @@
       {
         "id": "33e40060-6ff1-4fe4-9e3d-ecf8b78eaf0b",
         "text": "The optimistic guard combines byte-for-byte index content with the logical index tree; synchronization takes the native index lock, rechecks the guard, builds the new index via read-tree in isolation, fsyncs the lock file, and atomically renames it without touching the worktree."
+      },
+      {
+        "id": "a7c28476-1005-4d23-bde3-9051d8b6acee",
+        "text": "Expose stale-ancestor detection through candidate preflight rather than adding a new doctor command: it is read-only, identifies a recent matching ancestor, emits the required rollback diagnostic, and only suggests git reset --mixed HEAD."
+      },
+      {
+        "id": "7dd27bee-4f96-412c-ab84-72fecf540212",
+        "text": "The repository does not package the standalone commit-candidate helper or workflow-commit skill; their installed contracts were inspected and already describe staged-change blocking and guarded index_sync, so repository code reuses that safety model without duplicating their runtime."
       }
     ],
     "blockers": [],
@@ -88,6 +96,14 @@
       {
         "id": "9d5a92f4-8d90-42eb-8af9-32c409f9e725",
         "text": "git diff --check passed for the implementation patch."
+      },
+      {
+        "id": "ac118cc1-53e7-492b-a5b8-67e6c4dc2ebd",
+        "text": "Syntax checks passed for Git candidate, command-help, and tool-definition modules; documentation and source pass git diff --check."
+      },
+      {
+        "id": "8e92e7db-748b-49d1-9016-4471d4cbd1ef",
+        "text": "Command help, tool description, README, ADR-0006, and ADR-0010 now describe fail-closed staging, atomic clean-index synchronization, explicit index_sync outcomes, and no-retry created states."
       }
     ]
   }

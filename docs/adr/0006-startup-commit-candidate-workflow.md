@@ -40,7 +40,16 @@ A commit candidate stores an explicitly selected patch and metadata under
 `.work-context/local/`. Capture, preview, and publication use temporary Git
 indexes rather than the ordinary index. Publication reapplies the patch to the
 current attached branch when possible, creates a commit, and updates the branch
-with compare-and-swap semantics. Candidate/Git operations are serialized.
+with compare-and-swap semantics. Pre-existing staged changes block publication
+and remain unchanged. After a successful branch update, publication acquires
+Git's ordinary index lock, rechecks a byte and logical-tree fingerprint, and
+atomically replaces a still-clean index with one populated from the new `HEAD`.
+This index-only `read-tree` construction does not update working-tree files or
+touch untracked or ignored files. A concurrent index change or lock is preserved
+and reported as a created-but-unsynchronized result; a technical synchronization
+failure is also reported without retrying or rewriting the created commit.
+Candidate/Git operations are serialized, but their project lock is not treated
+as protection from external Git processes.
 Hooks and signing are deliberately bypassed because publication uses
 `git commit-tree`.
 
@@ -85,6 +94,11 @@ otherwise valid stage resume.
 - Candidate conflicts are concrete patch/application failures instead of
   provenance guesses.
 - Candidate payloads remain local and may differ between machines.
+- User staging is never rebased or overwritten. Existing staging blocks an exact
+  publication, while a clean ordinary index advances with the successfully
+  published `HEAD` and unrelated worktree changes remain unstaged.
+- A stale ordinary index that matches a recent ancestor is diagnosed read-only;
+  recovery may suggest `git reset --mixed HEAD` but is never run automatically.
 - Startup mode accepts weaker isolation than standard mode and must be selected
   deliberately.
 - Candidate publication bypasses repository hooks and commit signing, which is
