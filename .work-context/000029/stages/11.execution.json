@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 9,
+  "revision": 11,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T06:03:26.851Z",
+  "updated_at": "2026-12-09T07:18:18.408Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -33,14 +33,13 @@
       {
         "id": "018d17b7-5c04-424d-973c-e124d3ba0834",
         "text": "Add deterministic integration regression coverage for clean, dirty, concurrent, failure, hook, incident-reproduction, and consecutive-commit cases."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "11afb347-62ad-46aa-9fde-3e87dc769e1e",
         "text": "Run focused and required verification, review the diff for safety and contract consistency, and report residual risks."
       }
     ],
+    "remaining": [],
     "decisions": [
       {
         "id": "cce873f3-e7b2-43d3-812a-01bd27e68133",
@@ -120,6 +119,26 @@
       {
         "id": "2d32ec1e-7f16-435e-b34c-fed0d3a60abb",
         "text": "git diff --check passed after the regression suite changes."
+      },
+      {
+        "id": "904f15ea-f3b2-4461-8071-dda48ee434fd",
+        "text": "Focused candidate and completion suites passed: 53/53 tests, including process-termination recovery for direct candidates and commit-all, blocked recovery retry, write-lock retention, branch-switch handling, split-index metadata, and unrelated staging preservation."
+      },
+      {
+        "id": "87fcbb8e-5e2f-4ad9-bb6b-c42a43b88463",
+        "text": "Full npm test passed: 447 tests, 445 passed and 2 skipped."
+      },
+      {
+        "id": "a36fb79d-38e8-472e-86cd-12439eb50a69",
+        "text": "npm run check:language passed for 449 repository files; npm pack --dry-run succeeded; git diff --check passed."
+      },
+      {
+        "id": "d343fd7e-056e-4311-8d80-dc2a8c51665f",
+        "text": "Three independent safety reviews were completed. All blocking findings were fixed and the final review reported no blocking or important findings."
+      },
+      {
+        "id": "cdf3fdfa-b414-4d4c-aa29-908a38759013",
+        "text": "Residual risks are limited to power-loss durability because recovery-marker renames are not directory-fsynced, and a theoretical low-level ref mutation race between the final check and atomic index rename; normal process crashes, Git locking, branch switches, staged work, and worktree preservation are covered."
       }
     ]
   }
