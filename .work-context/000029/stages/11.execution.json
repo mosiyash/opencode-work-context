@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 4,
+  "revision": 5,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T05:54:13.201Z",
+  "updated_at": "2026-12-09T05:55:51.477Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -21,13 +21,13 @@
       {
         "id": "fbdb770b-b35b-4550-a2c4-96649f9d1517",
         "text": "Inspect the candidate commit implementation, standalone helpers/adapters, tests, and authoritative documentation to identify the shared commit and index lifecycle."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "f3aa1995-0ed7-494f-8890-06e76d686ea1",
         "text": "Implement ordinary-index preflight fingerprinting, staged-change blocking, atomic post-commit synchronization, and created-but-unsynced structured outcomes."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "9e2175d3-ca53-47b9-895f-a5a4c9903dcb",
         "text": "Add read-only stale-index detection and align tool/help/helper/skill/documentation contracts."
