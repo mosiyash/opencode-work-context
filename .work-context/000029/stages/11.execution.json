@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "11",
-  "revision": 8,
+  "revision": 9,
   "created_at": "2026-12-09T05:48:20.121Z",
-  "updated_at": "2026-12-09T06:02:19.305Z",
+  "updated_at": "2026-12-09T06:03:26.851Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -29,13 +29,13 @@
       {
         "id": "9e2175d3-ca53-47b9-895f-a5a4c9903dcb",
         "text": "Add read-only stale-index detection and align tool/help/helper/skill/documentation contracts."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "018d17b7-5c04-424d-973c-e124d3ba0834",
         "text": "Add deterministic integration regression coverage for clean, dirty, concurrent, failure, hook, incident-reproduction, and consecutive-commit cases."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "11afb347-62ad-46aa-9fde-3e87dc769e1e",
         "text": "Run focused and required verification, review the diff for safety and contract consistency, and report residual risks."
