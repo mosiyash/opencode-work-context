@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 5,
+  "revision": 6,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:29:20.242Z",
+  "updated_at": "2026-12-10T04:30:08.279Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -17,13 +17,13 @@
       {
         "id": "13ec02bb-987f-4cc1-b70c-b3033a390954",
         "text": "Profile shared work_context_* execution paths plus complete-current and add-stage hotspots to identify event-loop blocking and contention."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "3d97b3ab-f2b0-4deb-ba0e-1a6b3c1a4cc1",
         "text": "Replace event-loop-blocking shared execution with asynchronous or bounded execution using the smallest safe architectural change."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "7519b1ae-c4de-4b44-9b38-4faec3d4211c",
         "text": "Add regression coverage for responsiveness across work_context_* operations and concurrent sessions."
