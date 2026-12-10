@@ -166,12 +166,12 @@ const sessionIdFromEvent = (event) => event?.properties?.info?.id
   || event?.data?.info?.id
   || event?.data?.sessionID
   || event?.properties?.part?.sessionID;
-const isCompletedWorkContextTool = (event) => {
+const workContextToolState = (event) => {
   const part = event?.properties?.part;
-  return event?.type === "message.part.updated"
-    && part?.type === "tool"
-    && part.tool?.startsWith(WORK_CONTEXT_PREFIX)
-    && ["completed", "error"].includes(part.state?.status);
+  if (event?.type !== "message.part.updated" || part?.type !== "tool" || !part.tool?.startsWith(WORK_CONTEXT_PREFIX)) return null;
+  const sessionId = sessionIdFromEvent(event);
+  const callId = part.callID || part.callId || part.id || event?.properties?.callID || event?.properties?.callId;
+  return { sessionId, status: part.state?.status, callKey: `${sessionId || "unknown"}\0${callId || part.tool}` };
 };
 export const sessionIdForSlot = (api, initialSessionId, slotContext = {}, slotState = {}) => slotState.session_id
   || slotState.sessionID
@@ -196,6 +196,8 @@ export const createStagesTuiController = ({ projectRoot, read = readStagesSnapsh
   const generations = new Map();
   const timers = new Map();
   const pollers = new Map();
+  let blocked = false;
+  const dirtySessions = new Set();
   const [version, setVersion] = makeSignal(0);
   const [showDependencies, setShowDependencies] = makeSignal(readTuiState(projectRoot).sidebar_dependencies === true);
   let loaderFrame = 0;
@@ -228,6 +230,10 @@ export const createStagesTuiController = ({ projectRoot, read = readStagesSnapsh
 
   const readSnapshot = async (sessionId) => {
     if (disposed || !sessionId) return;
+    if (blocked) {
+      dirtySessions.add(sessionId);
+      return;
+    }
     const currentGeneration = (generations.get(sessionId) || 0) + 1;
     generations.set(sessionId, currentGeneration);
     const entry = snapshots.get(sessionId) || { result: null, successful: null };
@@ -258,6 +264,10 @@ export const createStagesTuiController = ({ projectRoot, read = readStagesSnapsh
 
   const scheduleRefresh = (sessionId) => {
     if (disposed || !sessionId) return;
+    if (blocked) {
+      dirtySessions.add(sessionId);
+      return;
+    }
     const previous = timers.get(sessionId);
     if (previous) clearTimeout(previous);
     timers.set(sessionId, setTimeout(() => {
@@ -287,6 +297,21 @@ export const createStagesTuiController = ({ projectRoot, read = readStagesSnapsh
   return {
     load: readSnapshot,
     scheduleRefresh,
+    setBlocked: (value) => {
+      if (blocked === value) return;
+      blocked = value;
+      if (value) {
+        for (const [sessionId, timer] of timers) {
+          clearTimeout(timer);
+          dirtySessions.add(sessionId);
+        }
+        timers.clear();
+      } else {
+        const sessions = [...dirtySessions];
+        dirtySessions.clear();
+        for (const sessionId of sessions) scheduleRefresh(sessionId);
+      }
+    },
     resultFor,
     activityFrame: () => {
       version();
@@ -307,6 +332,7 @@ export const createStagesTuiController = ({ projectRoot, read = readStagesSnapsh
       timers.clear();
       for (const poller of pollers.values()) clearInterval(poller);
       pollers.clear();
+      dirtySessions.clear();
       snapshots.clear();
       if (loaderTimer) loaderClock.clearInterval(loaderTimer);
       loaderTimer = undefined;
@@ -526,9 +552,18 @@ export const tui = async (api, options = {}) => {
   let currentSessionId = initialSessionId;
   const unregisterDependencyTree = registerDependencyTree(api, controller, () => currentSessionId || ACTIVE_WORKSPACE_SESSION);
   const unregisterChecklist = registerChecklist(api, controller, () => currentSessionId || ACTIVE_WORKSPACE_SESSION);
-  await controller.load(initialSessionId);
   let storageWatcher;
-  const refreshAttention = () => { void api.workContextAttention?.refresh?.(); };
+  const activeToolCalls = new Map();
+  const activeToolParts = new Map();
+  let attentionRefreshTimer;
+  const refreshAttention = () => {
+    if (activeToolCalls.size > 0) return;
+    if (attentionRefreshTimer) clearTimeout(attentionRefreshTimer);
+    attentionRefreshTimer = setTimeout(() => {
+      attentionRefreshTimer = undefined;
+      void api.workContextAttention?.refresh?.();
+    }, options.debounceMs ?? DEBOUNCE_MS);
+  };
   try {
     storageWatcher = fs.watch(path.join(projectRoot, ".work-context"), { recursive: true }, () => {
       refreshAttention();
@@ -553,12 +588,59 @@ export const tui = async (api, options = {}) => {
     refreshAttention();
     controller.scheduleRefresh(sessionIdFromEvent(event));
   });
+  const setToolBarrier = (value) => {
+    controller.setBlocked(value);
+    void api.workContextAttention?.setBlocked?.(value);
+  };
+  const releaseCall = (callKey) => {
+    const active = activeToolCalls.get(callKey);
+    if (!active) return false;
+    clearTimeout(active.timer);
+    activeToolCalls.delete(callKey);
+    if (active.partId) activeToolParts.delete(`${active.sessionId}\0${active.partId}`);
+    controller.scheduleRefresh(active.sessionId);
+    if (activeToolCalls.size === 0) {
+      void api.workContextAttention?.refresh?.();
+      setToolBarrier(false);
+    }
+    return true;
+  };
+  const releaseSession = (sessionId) => {
+    for (const [callKey, active] of activeToolCalls) {
+      if (active.sessionId === sessionId) releaseCall(callKey);
+    }
+  };
   const unsubscribeTool = api.event?.on?.("message.part.updated", (event) => {
-    if (isCompletedWorkContextTool(event)) {
-      refreshAttention();
-      controller.scheduleRefresh(sessionIdFromEvent(event));
+    const toolState = workContextToolState(event);
+    if (!toolState?.sessionId) return;
+    if (["completed", "error"].includes(toolState.status)) {
+      if (!releaseCall(toolState.callKey)) {
+        controller.scheduleRefresh(toolState.sessionId);
+        refreshAttention();
+      }
+    } else {
+      if (activeToolCalls.size === 0) setToolBarrier(true);
+      if (!activeToolCalls.has(toolState.callKey)) {
+        const timer = setTimeout(() => releaseCall(toolState.callKey), 5 * 60 * 1000);
+        timer.unref?.();
+        const partId = event?.properties?.part?.id;
+        activeToolCalls.set(toolState.callKey, { sessionId: toolState.sessionId, partId, timer });
+        if (partId) activeToolParts.set(`${toolState.sessionId}\0${partId}`, toolState.callKey);
+      }
     }
   });
+  const unsubscribeRemoved = api.event?.on?.("message.part.removed", (event) => {
+    const part = event?.properties?.part;
+    const sessionId = sessionIdFromEvent(event);
+    const partId = event?.properties?.partID || part?.id;
+    const callId = part?.callID || part?.callId || event?.properties?.callID || event?.properties?.callId;
+    const callKey = sessionId && partId ? activeToolParts.get(`${sessionId}\0${partId}`) : null;
+    if (callKey) releaseCall(callKey);
+    else if (sessionId && callId) releaseCall(`${sessionId}\0${callId}`);
+  });
+  const unsubscribeIdle = api.event?.on?.("session.idle", (event) => releaseSession(sessionIdFromEvent(event)));
+  const unsubscribeError = api.event?.on?.("session.error", (event) => releaseSession(sessionIdFromEvent(event)));
+  await controller.load(initialSessionId);
 
   let cleaned = false;
   cleanup = () => {
@@ -567,9 +649,18 @@ export const tui = async (api, options = {}) => {
     if (activeTuiInstances.get(api) === cleanup) activeTuiInstances.delete(api);
     if (api?.[ACTIVE_TUI_KEY] === cleanup) delete api[ACTIVE_TUI_KEY];
     controller.dispose();
+    if (attentionRefreshTimer) clearTimeout(attentionRefreshTimer);
+    attentionRefreshTimer = undefined;
+    for (const active of activeToolCalls.values()) clearTimeout(active.timer);
+    if (activeToolCalls.size > 0) void api.workContextAttention?.setBlocked?.(false);
+    activeToolCalls.clear();
+    activeToolParts.clear();
     storageWatcher?.close();
     disposeRegistration(unsubscribe);
     disposeRegistration(unsubscribeTool);
+    disposeRegistration(unsubscribeRemoved);
+    disposeRegistration(unsubscribeIdle);
+    disposeRegistration(unsubscribeError);
     disposeRegistration(unregisterSlot);
     disposeRegistration(unregisterDependencyToggle);
     disposeRegistration(unregisterDependencyTree);

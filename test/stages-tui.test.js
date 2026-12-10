@@ -1064,6 +1064,58 @@ test("TUI refreshes immediately after a work-context tool completes", async () =
   } finally { removeRoot(api.state.path.worktree); }
 });
 
+test("TUI defers snapshot and attention refresh while a work-context tool is active", async () => {
+  const calls = [];
+  let attentionRefreshes = 0;
+  const handlers = new Map();
+  const root = makeRoot();
+  const api = {
+    state: { path: { worktree: root } },
+    route: { current: { name: "session", params: { sessionID: "oc-active-tool" } } },
+    slots: { register: () => () => {} },
+    event: { on: (name, callback) => { handlers.set(name, callback); return () => {}; } },
+    lifecycle: { onDispose: () => () => {} },
+    workContextAttention: { refresh: async () => { attentionRefreshes += 1; } },
+    stagesSnapshotProvider: async ({ sessionId }) => {
+      calls.push(sessionId);
+      return { ok: true, data: { workspace: { id: "000001" }, stages: [], currentStage: null } };
+    },
+  };
+  let cleanup;
+  try {
+    cleanup = await tuiModule.tui(api, { pollMs: 20, debounceMs: 10 });
+    const toolEvent = (sessionID, callID, status) => ({ type: "message.part.updated", properties: { part: {
+      type: "tool", tool: "work_context_complete_current", sessionID, callID, state: { status },
+    } } });
+    handlers.get("message.part.updated")(toolEvent("oc-active-tool", "call-a", "running"));
+    handlers.get("message.part.updated")(toolEvent("oc-active-tool", "call-b", "running"));
+    handlers.get("message.part.updated")(toolEvent("oc-other-tool", "call-c", "running"));
+    handlers.get("session.updated")({ properties: { info: { id: "oc-active-tool" } } });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(calls, ["oc-active-tool"]);
+    assert.equal(attentionRefreshes, 0);
+
+    handlers.get("message.part.updated")(toolEvent("oc-active-tool", "call-a", "completed"));
+    handlers.get("message.part.updated")(toolEvent("oc-active-tool", "call-b", "completed"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(calls, ["oc-active-tool"]);
+    assert.equal(attentionRefreshes, 0);
+
+    handlers.get("message.part.updated")(toolEvent("oc-other-tool", "call-c", "completed"));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(calls.filter((sessionId) => sessionId === "oc-active-tool").length, 2);
+    assert.equal(calls.filter((sessionId) => sessionId === "oc-other-tool").length, 1);
+    assert.equal(attentionRefreshes, 1);
+
+    handlers.get("message.part.updated")({ type: "message.part.updated", properties: { part: {
+      id: "part-d", type: "tool", tool: "work_context_complete_current", sessionID: "oc-active-tool", callID: "call-d", state: { status: "running" },
+    } } });
+    handlers.get("message.part.removed")({ type: "message.part.removed", properties: { sessionID: "oc-active-tool", messageID: "message-d", partID: "part-d" } });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(calls.filter((sessionId) => sessionId === "oc-active-tool").length, 3);
+  } finally { cleanup?.(); removeRoot(root); }
+});
+
 test("TUI live update reads a newly added stage from the real tool event shape", async () => {
   const root = makeRoot();
   const context = WorkContext.open(root, { actor: "test" });
@@ -1485,19 +1537,26 @@ test("TUI cleanup releases subscriptions and slot registration once", async () =
   let dispose;
   let unsubscribed = 0;
   let unregistered = 0;
+  const handlers = new Map();
+  const barriers = [];
   const api = {
     state: { path: { worktree: makeRoot() } },
     slots: { register: () => () => { unregistered += 1; } },
-    event: { on: () => ({ dispose: () => { unsubscribed += 1; } }) },
+    event: { on: (name, callback) => { handlers.set(name, callback); return { dispose: () => { unsubscribed += 1; } }; } },
     lifecycle: { onDispose: (callback) => { dispose = callback; } },
+    workContextAttention: { setBlocked: (value) => { barriers.push(value); } },
     stagesSnapshotProvider: async () => ({ ok: true, data: { workspace: null, stages: [] } }),
   };
   try {
     await tuiModule.tui(api);
+    handlers.get("message.part.updated")({ type: "message.part.updated", properties: { part: {
+      id: "cleanup-part", type: "tool", tool: "work_context_complete_current", sessionID: "cleanup-session", callID: "cleanup-call", state: { status: "running" },
+    } } });
     dispose();
     dispose();
-    assert.equal(unsubscribed, 2);
+    assert.equal(unsubscribed, 5);
     assert.equal(unregistered, 1);
+    assert.deepEqual(barriers, [true, false]);
   } finally { removeRoot(api.state.path.worktree); }
 });
 

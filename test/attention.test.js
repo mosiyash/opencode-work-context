@@ -166,6 +166,85 @@ test("controller tracks a shared native session once and preserves it when foreg
   } finally { controller.dispose(); removeRoot(root); }
 });
 
+test("attention events reuse the current snapshot instead of rereading synchronously", async () => {
+  const root = makeRoot();
+  let reads = 0;
+  const controller = createAttentionTuiController({
+    api: { route: { current: { name: "home" } } },
+    projectRoot: root,
+    read: async () => {
+      reads += 1;
+      return snapshot("oc-shared");
+    },
+  });
+  try {
+    await controller.refresh();
+    await controller.handle(status("oc-shared", "busy", "busy-current-snapshot"));
+    await controller.handle(request("question.asked", "oc-shared", "question-current-snapshot"));
+    assert.equal(reads, 1);
+  } finally { controller.dispose(); removeRoot(root); }
+});
+
+test("attention refresh and events wait behind an active work-context barrier", async () => {
+  const root = makeRoot();
+  let linked = false;
+  let reads = 0;
+  const controller = createAttentionTuiController({
+    api: { route: { current: { name: "home" } } },
+    projectRoot: root,
+    read: async () => {
+      reads += 1;
+      return linked ? snapshot("oc-late") : snapshot();
+    },
+  });
+  try {
+    await controller.refresh();
+    controller.setBlocked(true);
+    linked = true;
+    await controller.refresh();
+    const handled = controller.handle(request("question.asked", "oc-late", "question-after-tool"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads, 1);
+    assert.equal(controller.attentionFor("oc-late"), null);
+
+    await controller.setBlocked(false);
+    await handled;
+    assert.equal(reads, 2);
+    assert.equal(controller.attentionFor("oc-late").reason, "question");
+  } finally { controller.dispose(); removeRoot(root); }
+});
+
+test("attention remains blocked until the completion refresh is stable", async () => {
+  const root = makeRoot();
+  let releaseRead;
+  let reads = 0;
+  const controller = createAttentionTuiController({
+    api: { route: { current: { name: "home" } } },
+    projectRoot: root,
+    read: async () => {
+      reads += 1;
+      if (reads === 2) await new Promise((resolve) => { releaseRead = resolve; });
+      return reads === 1 ? snapshot() : snapshot("oc-during-refresh");
+    },
+  });
+  try {
+    await controller.refresh();
+    controller.setBlocked(true);
+    const releasing = controller.setBlocked(false);
+    while (!releaseRead) await new Promise((resolve) => setImmediate(resolve));
+    const handled = controller.handle(request("question.asked", "oc-during-refresh", "question-during-refresh"));
+    assert.equal(controller.attentionFor("oc-during-refresh"), null);
+    releaseRead();
+    await releasing;
+    await handled;
+    assert.equal(controller.attentionFor("oc-during-refresh").reason, "question");
+  } finally {
+    releaseRead?.();
+    controller.dispose();
+    removeRoot(root);
+  }
+});
+
 test("controller aggregates one native session across every linked stage and workspace without double counting", async () => {
   const root = makeRoot();
   const api = { route: { current: { name: "home" } } };

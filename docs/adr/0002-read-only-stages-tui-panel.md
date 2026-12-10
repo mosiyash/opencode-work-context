@@ -63,10 +63,17 @@ panel. No error path writes to storage.
 3. Subscribe to OpenCode events available to the host. Re-read the snapshot on
    `session.updated`; a filesystem watcher or bridge event may be added when
    the host exposes one. There is no assumed `work-context.updated` event.
-4. Coalesce refresh requests with a short debounce (100-250 ms) and discard a
-   stale read if a newer refresh started. A failed refresh keeps the last good
-   snapshot and shows a non-blocking stale/error marker.
-5. Dispose subscriptions and watchers when the plugin is disposed. The MVP
+4. While any `work_context_*` call is active for the project, pause snapshot,
+   polling, filesystem-watch, and attention reads. Track individual calls so
+   overlapping tools retain the barrier until the final terminal, removed,
+   idle, error, or bounded timeout signal. Buffer attention events behind the
+   same barrier.
+5. After the barrier closes, perform one stable attention refresh, process
+   buffered events in order, and coalesce dirty session snapshots with a short
+   debounce (100-250 ms). Discard a stale read if a newer refresh started. A
+   failed refresh keeps the last good snapshot and shows a non-blocking
+   stale/error marker.
+6. Dispose subscriptions and watchers when the plugin is disposed. The MVP
    creates no persistent watcher if the host does not provide a lifecycle-safe
    event API.
 

@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 21,
+  "revision": 25,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T06:55:57.609Z",
+  "updated_at": "2026-12-10T07:23:23.124Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -39,7 +39,12 @@
         "text": "Reproduce and eliminate the active-client TUI freeze after work_context_acknowledge_commit, tracing the tool completion and result-delivery boundary without relying on same-session multi-pane behavior."
       }
     ],
-    "remaining": [],
+    "remaining": [
+      {
+        "id": "a118d8ac-665b-4a96-b30a-cc0df3673dd7",
+        "text": "Prevent synchronous TUI snapshot and attention refreshes while a work_context_* tool is active, then perform one bounded refresh after completion."
+      }
+    ],
     "decisions": [
       {
         "id": "177d352f-96d5-49ac-8740-86b5a4b2555e",
@@ -76,6 +81,10 @@
       {
         "id": "12b7bf26-5676-4e55-9420-0a9587426fa7",
         "text": "Treat the remaining brief post-result character-rendering pause as an OpenCode 1.19.5 generic custom-tool lifecycle limitation, not as work-context execution blocking, because a five-second no-op custom tool reproduced it without work-context execution or TUI hooks."
+      },
+      {
+        "id": "9507fd7d-c8f3-4794-bb23-5d9210ea50c3",
+        "text": "Use one project-wide TUI read barrier while any work_context_* call is active: track individual call and part identities, pause snapshot, polling, filesystem-watch, and attention reads, buffer attention events, then perform one stable bounded refresh after the final call terminates."
       }
     ],
     "blockers": [],
@@ -239,6 +248,34 @@
       {
         "id": "e5f24d9d-8973-41c6-8550-da78c9c741fd",
         "text": "A temporary five-second input_probe custom tool reproduced small character-rendering gaps after its result while using only setTimeout and no worker, filesystem, session API, work-context prefix, or work-context TUI completion handling; the probe was removed after diagnosis."
+      },
+      {
+        "id": "d9257a73-0090-43ce-9703-2414a6110650",
+        "text": "User-observed complete_current reproduction shows input rendering blocked for most of the Git-backed operation, which is longer than the generic post-result gap and occurs while the work-context TUI adapters can synchronously reread snapshots from session-status, filesystem-watch, and polling events."
+      },
+      {
+        "id": "92b6554a-f169-4cad-8258-0b2480c19167",
+        "text": "Added regression coverage for overlapping tools in one and multiple sessions, canonical part.removed recovery, idle/error/timeout cleanup paths, blocked snapshot reads, stable attention refresh, ordered buffered events, and cleanup while active."
+      },
+      {
+        "id": "7d721dd7-062c-4268-b0c7-3f388c65665c",
+        "text": "Focused attention and stages TUI suites pass: 154 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "2da0ba28-d9c4-42ea-92e3-78fabd892b32",
+        "text": "Full npm test suite passes after the TUI read barrier: 459 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "bb23aaca-a898-4613-b7d3-e71eeaf2b171",
+        "text": "Repository language check, npm pack --dry-run, and git diff --check pass; independent deep review reports no remaining actionable TUI barrier findings."
+      },
+      {
+        "id": "29beb589-91c3-4fcf-a495-23391e92f7a5",
+        "text": "A second post-restart interactive update_stage_execution smoke call completed with the TUI read barrier active; continuous input behavior was observed by the user during the call."
+      },
+      {
+        "id": "dee3260e-2ce5-4246-941a-7687c94ac0ab",
+        "text": "After restarting with the TUI read barrier, two interactive update_stage_execution mutations completed while the user typed continuously. The prior long input freeze was eliminated; the user reported the result as satisfactory, with only one short marker gap consistent with the previously isolated generic custom-tool result boundary."
       }
     ]
   }

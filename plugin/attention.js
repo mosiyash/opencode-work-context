@@ -348,6 +348,10 @@ export const createAttentionTuiController = ({ api, projectRoot, read = readWork
   let refreshGeneration = 0;
   let latestRefresh = Promise.resolve(false);
   let pending = Promise.resolve();
+  let blocked = false;
+  let blockRevision = 0;
+  let refreshDirty = false;
+  const blockedEvents = [];
   const notify = (change) => {
     for (const listener of listeners) listener(change);
   };
@@ -375,7 +379,7 @@ export const createAttentionTuiController = ({ api, projectRoot, read = readWork
     const observedEventKey = engine.attentionFor(sessionId)?.eventKey;
     return observedEventKey ? engine.acknowledge(sessionId, observedEventKey) : false;
   };
-  const refresh = () => {
+  const refreshNow = () => {
     const generation = ++refreshGeneration;
     const operation = (async () => {
       try {
@@ -402,15 +406,24 @@ export const createAttentionTuiController = ({ api, projectRoot, read = readWork
     latestRefresh = operation;
     return operation;
   };
+  const refresh = () => {
+    if (blocked) {
+      refreshDirty = true;
+      return Promise.resolve(false);
+    }
+    return refreshNow();
+  };
   const process = async (event) => {
     if (disposed) return { changed: false, ignored: true };
     const sessionId = eventSessionId(event);
     if (!sessionId) return { changed: false, ignored: true };
-    refresh();
-    while (!disposed) {
-      const observed = latestRefresh;
-      const ready = await observed;
-      if (ready && observed === latestRefresh) break;
+    if (!snapshot) {
+      refresh();
+      while (!disposed) {
+        const observed = latestRefresh;
+        const ready = await observed;
+        if (ready && observed === latestRefresh) break;
+      }
     }
     if (disposed) return { changed: false, ignored: true };
     const normalized = normalizeAttentionEvent(event);
@@ -434,9 +447,33 @@ export const createAttentionTuiController = ({ api, projectRoot, read = readWork
     return result;
   };
   const handle = (event) => {
+    if (blocked) return new Promise((resolve) => blockedEvents.push({ event, resolve }));
     const result = pending.then(() => process(event));
     pending = result.catch(() => {});
     return result;
+  };
+  const setBlocked = async (value) => {
+    if (disposed) return;
+    if (value) {
+      blocked = true;
+      blockRevision += 1;
+      return;
+    }
+    if (!blocked) return;
+    const revision = blockRevision;
+    do {
+      refreshDirty = false;
+      await refreshNow();
+      if (disposed || revision !== blockRevision) return;
+    } while (refreshDirty);
+    const queued = blockedEvents.splice(0);
+    for (const item of queued) {
+      const result = pending.then(() => process(item.event));
+      pending = result.catch(() => {});
+      void result.then(item.resolve, () => item.resolve({ changed: false, ignored: true }));
+    }
+    blocked = false;
+    await pending;
   };
   const acknowledge = (sessionId, observedEventKey) => disposed ? false : engine.acknowledge(sessionId, observedEventKey);
   const aggregate = (matches) => {
@@ -464,6 +501,7 @@ export const createAttentionTuiController = ({ api, projectRoot, read = readWork
   return {
     refresh,
     handle,
+    setBlocked,
     acknowledge,
     attentionFor: engine.attentionFor,
     attentionForStage: (workspace, stage) => aggregate((record) => record.workspace.id === workspace && record.session.stage === stage),
@@ -482,6 +520,7 @@ export const createAttentionTuiController = ({ api, projectRoot, read = readWork
       disposed = true;
       refreshGeneration += 1;
       activity.clear();
+      for (const item of blockedEvents.splice(0)) item.resolve({ changed: false, ignored: true });
       listeners.clear();
       unsubscribeEngine();
     },
