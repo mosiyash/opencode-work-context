@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 14,
+  "revision": 16,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:56:45.119Z",
+  "updated_at": "2026-12-10T09:14:44.401Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -53,7 +53,13 @@
         "details": "Run relevant test suites, language checks, packaging checks where applicable, and independent review for correctness, compatibility, and regressions."
       }
     ],
-    "remaining": [],
+    "remaining": [
+      {
+        "id": "163af8b7-daf1-4e91-baed-f4e639d2b4f6",
+        "text": "Prepare, publish, and verify the next package release",
+        "details": "Review the complete release boundary and version impact; resolve release-blocking repository state without absorbing unrelated work; run tests, language, package dry run, and working-tree checks; bump the appropriate version; push the release commit and matching tag to main; monitor the trusted-publishing workflow; verify the npm version and latest dist-tag; report exact upgrade commands for pinned and managed installations."
+      }
+    ],
     "decisions": [
       {
         "id": "77afa48d-20c3-4930-b28f-4fb46bf78a58",
@@ -106,6 +112,10 @@
       {
         "id": "48a406cb-b85a-4f43-aa46-2918fb726de1",
         "text": "Keep the read scope an internal same-instance snapshot optimization rather than introducing process-global mutation coordination; its callback is synchronously read-only, raw filesystem helpers and second-instance mutation are outside the contract, and same-instance guards remain defensive enforcement for storage-aware writers."
+      },
+      {
+        "id": "4be2be52-52db-427d-8a0f-3c4cefae4c9a",
+        "text": "The user explicitly requested end-to-end publication of a new version through the repository's trusted GitHub Actions release workflow; never run npm publish locally or use an npm token."
       }
     ],
     "blockers": [],
@@ -213,6 +223,30 @@
       {
         "id": "c342bb45-e4a7-47bc-84d0-c0a185f2b538",
         "text": "Residual low risk: absolute performance thresholds are intentionally broad algorithmic guards but can remain sensitive on heavily constrained or contended hosts; no multi-platform timing matrix was run."
+      },
+      {
+        "id": "95c7b780-7939-4671-a0c4-3bd6d293b29e",
+        "text": "Release review found no correctness, security, or compatibility blockers and confirmed patch version 0.19.4 as appropriate."
+      },
+      {
+        "id": "460ca799-5b06-4a97-9a18-c43647d90a43",
+        "text": "Clean detached release worktree verification passed: npm test 470 passed, 2 skipped, 0 failed; TUI suite 116 passed, 0 failed; language check passed for 458 files; package dry run passed with 120 files, 183.1 kB packed, and 780.4 kB unpacked."
+      },
+      {
+        "id": "b70882ce-5268-44cf-b3d0-d12574e12b01",
+        "text": "npm version patch created release commit 21c6e978d0c2ede7a490dca33588772f599a30ff and matching tag v0.19.4; package.json and package-lock.json both contain version 0.19.4."
+      },
+      {
+        "id": "13427ec5-7b37-4a30-a9aa-6f77b8d1adf3",
+        "text": "Release commit was pushed to origin/main before tag v0.19.4; the remote branch and tag resolve to the expected release commit."
+      },
+      {
+        "id": "b1721bdf-56bf-4e70-9091-70e281c2aa40",
+        "text": "Trusted-publishing workflow 48511858645 completed successfully, including tests, TUI tests, language check, and npm publish with signed provenance."
+      },
+      {
+        "id": "015fb52f-8c9e-43bd-98b2-8621d7a81969",
+        "text": "The npm registry independently reports opencode-work-context@0.19.4 and latest dist-tag 0.19.4; publication timestamp is 2026-12-10T09:13:32.412Z."
       }
     ]
   }
