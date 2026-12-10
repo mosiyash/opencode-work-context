@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 13,
+  "revision": 14,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:56:00.829Z",
+  "updated_at": "2026-12-10T08:56:45.119Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -46,15 +46,14 @@
         "id": "fe60e941-a312-4e65-b8aa-4b3ae5937eb2",
         "text": "Document scaling behavior, residual limits, and any proposed architectural follow-up",
         "details": "Update authoritative contracts and user-facing documentation where behavior changes; propose but do not silently adopt any required ADR."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "711a5d7e-9ef6-472b-818f-89b2264cb21d",
         "text": "Run the required full verification and review the completed change boundary",
         "details": "Run relevant test suites, language checks, packaging checks where applicable, and independent review for correctness, compatibility, and regressions."
       }
     ],
+    "remaining": [],
     "decisions": [
       {
         "id": "77afa48d-20c3-4930-b28f-4fb46bf78a58",
