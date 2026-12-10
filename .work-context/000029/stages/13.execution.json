@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 5,
+  "revision": 6,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:25:30.058Z",
+  "updated_at": "2026-12-10T08:27:14.692Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -26,14 +26,14 @@
         "id": "a6d8d34d-4060-46b3-9b24-b2f5d268f014",
         "text": "Build reproducible scale fixtures and benchmark/audit the current hot paths",
         "details": "Measure snapshot, workspace-list, TUI refresh, dependency traversal, and execution-result costs for both workload models; verify numeric ordering and range rendering beyond two-digit stage IDs; identify concrete repeated reads, oversized responses, duplicated representations, unbounded history, status divergence, and manual joins."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "47b0e7b2-89bc-45ad-a057-d11633478ab6",
         "text": "Define the smallest compatible optimization boundary from benchmark evidence",
         "details": "Prioritize compact mutation results, summary-index reads, lazy detail loading, incremental invalidation, bounded hot execution state, active-frontier/readiness summaries, and mode-aware defaults; explicitly separate compatible changes from ADR-requiring contracts."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "67cad9e2-d939-40c6-8006-f5f083d4d593",
         "text": "Implement the evidence-backed compatible scaling improvements",
