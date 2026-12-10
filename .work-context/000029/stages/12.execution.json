@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 11,
+  "revision": 13,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:58:15.216Z",
+  "updated_at": "2026-12-10T05:22:25.574Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -31,7 +31,12 @@
         "text": "Benchmark representative operations, run a real multi-client OpenCode continuation smoke check, complete required checks, and document residual risks."
       }
     ],
-    "remaining": [],
+    "remaining": [
+      {
+        "id": "309d1219-8b61-4776-aae5-ad0d37791cae",
+        "text": "Run representative work_context_* read-only operations interactively, verify completion without UI blocking, and correct the invalid same-session multi-client conclusion."
+      }
+    ],
     "decisions": [
       {
         "id": "177d352f-96d5-49ac-8740-86b5a4b2555e",
@@ -50,20 +55,11 @@
         "text": "Documented the worker boundary as proposed ADR-0016 because it is an architectural integration change; it is not recorded as an accepted decision."
       },
       {
-        "id": "ad86d08f-10e3-470f-a20f-5d7a14fc0c43",
-        "text": "New evidence shows the original TUI pane can remain stuck after close-research while a second client attached with --continue observes the same session progressing; therefore backend event-loop blocking is not a sufficient explanation and TUI event delivery must be verified separately."
-      },
-      {
-        "id": "4f2ad3bb-4630-428d-9e81-6f4368d59cd8",
-        "text": "Do not claim the plugin change fixes every observed stale transcript. It removes synchronous plugin event-loop work and duplicate result metadata, while the independently reproduced OpenCode multi-client delivery defect remains an explicit residual risk."
+        "id": "aa14a949-7f01-4017-8eb0-85cda02d27e7",
+        "text": "Same-session OpenCode panes are not expected to mirror output: the latest active client owns delivery. Therefore attaching with --continue during an in-flight turn invalidates the earlier multi-client stale-subscription inference; no upstream event-delivery defect is established by that smoke check."
       }
     ],
-    "blockers": [
-      {
-        "id": "015ec1c1-54bf-4090-b7d9-1cae23e9a6f4",
-        "text": "OpenCode 1.19.5 can leave attached TUI transcript subscriptions stale after either custom or built-in tool calls while backend execution continues. This upstream client/event-delivery defect is outside the plugin boundary; reconnecting with --continue restores current state."
-      }
-    ],
+    "blockers": [],
     "verification": [
       {
         "id": "cd3ae865-48db-46e9-9933-b90259753bce",
@@ -100,10 +96,6 @@
       {
         "id": "cad7de95-07b9-40c8-8740-9adf3a05e0a1",
         "text": "git diff --check passes for the implementation patch."
-      },
-      {
-        "id": "fb00bf51-ac1c-4e07-ab2c-18ade8e5c51c",
-        "text": "User-observed reproduction: another project remained active, the original project pane stopped updating at close-research, and a second opencode --continue client showed the session continuing beyond that tool call."
       },
       {
         "id": "8f32a053-018b-4d5a-a012-e846196c945d",
@@ -146,16 +138,24 @@
         "text": "Real OpenCode 1.19.5 server smoke loaded the repository plugin: work-context help completed in 39 ms and list-workspaces completed in 84-392 ms with compact metadata {ok:true}."
       },
       {
-        "id": "3475f401-9af6-417f-9118-b6989d447011",
-        "text": "Two simultaneously attached TUI clients received work-context tool events but did not receive the persisted final assistant event; the same failure reproduced with the built-in bash pwd tool while the backend recorded BUILTIN_OK."
-      },
-      {
         "id": "178714c8-c5e9-41b1-8dda-6e011769573b",
         "text": "Smoke server and all temporary tmux clients were stopped after verification; port 41965 is closed."
       },
       {
         "id": "1e7c88db-cbe9-4b78-9dd1-fba2f82fed83",
         "text": "git diff --check passes; unrelated work-context changes from other stages remain untouched."
+      },
+      {
+        "id": "c448cd63-72a9-47c6-8391-3b6e1799c9c8",
+        "text": "Interactive work_context_list_workspaces completed in the active pane and returned 29 workspaces without leaving input blocked."
+      },
+      {
+        "id": "e83c3202-c0a2-4729-ab59-36615028b017",
+        "text": "A concurrent batch of eight representative read-only operations completed successfully: list-workspaces, workspace-list, list-candidates, list-knowledge, read-dependency-context, show-capability-profiles, doctor-delivery, and read-effective-commit-mode."
+      },
+      {
+        "id": "55b2240e-eeab-4b8a-ace3-a72d2b5fa0cf",
+        "text": "The interactive read-only smoke check returned control normally in the sole active client; large workspace and candidate results were truncated only by the host output display limit."
       }
     ]
   }
