@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 9,
+  "revision": 10,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:47:56.715Z",
+  "updated_at": "2026-12-10T04:56:58.745Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -53,9 +53,18 @@
       {
         "id": "ad86d08f-10e3-470f-a20f-5d7a14fc0c43",
         "text": "New evidence shows the original TUI pane can remain stuck after close-research while a second client attached with --continue observes the same session progressing; therefore backend event-loop blocking is not a sufficient explanation and TUI event delivery must be verified separately."
+      },
+      {
+        "id": "4f2ad3bb-4630-428d-9e81-6f4368d59cd8",
+        "text": "Do not claim the plugin change fixes every observed stale transcript. It removes synchronous plugin event-loop work and duplicate result metadata, while the independently reproduced OpenCode multi-client delivery defect remains an explicit residual risk."
       }
     ],
-    "blockers": [],
+    "blockers": [
+      {
+        "id": "015ec1c1-54bf-4090-b7d9-1cae23e9a6f4",
+        "text": "OpenCode 1.19.5 can leave attached TUI transcript subscriptions stale after either custom or built-in tool calls while backend execution continues. This upstream client/event-delivery defect is outside the plugin boundary; reconnecting with --continue restores current state."
+      }
+    ],
     "verification": [
       {
         "id": "cd3ae865-48db-46e9-9933-b90259753bce",
@@ -120,6 +129,34 @@
       {
         "id": "bd8c1cf0-1189-47b1-8a71-c896322d9f42",
         "text": "Independent deep review reports no remaining blocking correctness findings after transaction-safe disposal and cancellation fixes."
+      },
+      {
+        "id": "c6df91ab-598d-4ccd-8ffb-8e0d5affac65",
+        "text": "Full npm test suite passes: 451 tests passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "152b76f5-1094-4326-b4b2-abe4284e6b47",
+        "text": "Repository language check passes: 455 files inspected."
+      },
+      {
+        "id": "fa326c58-86a3-483b-97ba-4a807dfef6f6",
+        "text": "npm pack --dry-run succeeds and includes the worker execution modules in the 118-file package."
+      },
+      {
+        "id": "dad988da-f465-4d7f-b6d2-ae2c3c2d8b25",
+        "text": "Real OpenCode 1.19.5 server smoke loaded the repository plugin: work-context help completed in 39 ms and list-workspaces completed in 84-392 ms with compact metadata {ok:true}."
+      },
+      {
+        "id": "3475f401-9af6-417f-9118-b6989d447011",
+        "text": "Two simultaneously attached TUI clients received work-context tool events but did not receive the persisted final assistant event; the same failure reproduced with the built-in bash pwd tool while the backend recorded BUILTIN_OK."
+      },
+      {
+        "id": "178714c8-c5e9-41b1-8dda-6e011769573b",
+        "text": "Smoke server and all temporary tmux clients were stopped after verification; port 41965 is closed."
+      },
+      {
+        "id": "1e7c88db-cbe9-4b78-9dd1-fba2f82fed83",
+        "text": "git diff --check passes; unrelated work-context changes from other stages remain untouched."
       }
     ]
   }
