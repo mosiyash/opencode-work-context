@@ -100,7 +100,8 @@ handle wider numeric identifiers, but they do not claim persistence support.
 ## Implemented optimization boundary
 
 The implemented compatible optimization is an operation-local read scope
-for the two snapshot entry points:
+for the two snapshot entry points. It is an internal snapshot-assembly boundary,
+not a general extension point or a process-wide filesystem capability sandbox:
 
 1. Verify storage symlink safety once at the start of one synchronous snapshot
    and reuse that successful verification for nested reads in the same scope.
@@ -125,13 +126,14 @@ necessary for the measured bottleneck.
 
 The implementation enforces these isolation invariants:
 
-- The scope is private to one `FileStorage` instance and one synchronous
-  snapshot callback. Returning a promise is invalid.
+- The scope is private to one `FileStorage` instance and one synchronous,
+  read-only snapshot callback. Returning a promise is invalid.
 - Nested reads in that callback may reuse the same scope, but nested scope
-  creation and cross-instance or re-entrant sharing are rejected.
+  creation is rejected and scope state is never shared across instances.
 - Scope state is cleared in `finally` after success and every failure.
-- Transactions, recovery, snapshots used for rollback, and all mutation paths
-  remain outside read scopes and always perform their existing safety checks.
+- Transactions, recovery, snapshots used for rollback, and storage-aware
+  mutation paths on that instance remain outside read scopes and always perform
+  their existing safety checks.
 - A cached event generation is internally immutable or defensively copied so a
   nested consumer cannot alter later session-derived fields.
 - The event cache provides internal consistency for one result only. It does
@@ -147,6 +149,13 @@ entry preserves the symlink policy. A regression test must introduce a symlink
 before scope entry and confirm rejection. If protection against hostile
 post-scan path substitution becomes a requirement, it needs a race-resistant
 descriptor or locking design rather than memoization.
+
+The same restriction applies to callback code: it must not invoke raw
+filesystem helpers such as `atomicWrite` or `withLock`, or open another storage
+instance to mutate the same root. Those primitives cannot observe private
+instance scope state. The same-instance guards are defensive checks for the
+structured and storage-aware writers used by Work Context; they do not replace
+the read-only callback contract or claim process-wide coordination.
 
 The baseline benchmark strongly indicates that repeated whole-tree scans
 dominate the many-small workload. Its many-small fixture has no session events,
@@ -175,11 +184,11 @@ fixtures, not maximum production snapshot sizes:
 
 The regression suite also verifies rejection of a symlink present before scope
 entry, synchronous-only and non-nested scope lifetime, cleanup after failures,
-mutation exclusion across exported stores and storage primitives, defensive
-event ownership, fresh events between scopes, one safety traversal per scope,
-mixed canonical status and dependency shapes, and numeric rendering through
-stage 1000. The normalized large-stage checks do not expand canonical storage
-support beyond 99 stages.
+mutation exclusion across exported stores and storage-aware primitives,
+defensive event ownership, fresh events between scopes, one safety traversal
+per scope, mixed canonical status and dependency shapes, and numeric rendering
+through stage 1000. The normalized large-stage checks do not expand canonical
+storage support beyond 99 stages.
 
 ### Deferred by evidence or contract
 

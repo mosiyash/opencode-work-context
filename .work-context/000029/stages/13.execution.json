@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 12,
+  "revision": 13,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:49:54.753Z",
+  "updated_at": "2026-12-10T08:56:00.829Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -103,6 +103,10 @@
       {
         "id": "07d4e31e-1c4f-4235-878d-8809ca323936",
         "text": "Document the wider-stage-ID follow-up as an ADR trigger and decision outline only; do not treat it or the separately deferred cache, index, archive, and mode-specific persistence options as accepted architecture."
+      },
+      {
+        "id": "48a406cb-b85a-4f43-aa46-2918fb726de1",
+        "text": "Keep the read scope an internal same-instance snapshot optimization rather than introducing process-global mutation coordination; its callback is synchronously read-only, raw filesystem helpers and second-instance mutation are outside the contract, and same-instance guards remain defensive enforcement for storage-aware writers."
       }
     ],
     "blockers": [],
@@ -186,6 +190,30 @@
       {
         "id": "82601d25-127c-4cf3-87dd-84b4719e56cb",
         "text": "Documentation language check and git diff check passed; independent documentation review found no remaining blockers."
+      },
+      {
+        "id": "7f588d30-78d6-4010-8ad9-4aa7886317a1",
+        "text": "Final full npm test passed: 470 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "a67904b9-716e-4765-9c45-7fc4540ea8bb",
+        "text": "Final repository language check passed for 463 files; git diff check passed."
+      },
+      {
+        "id": "0645d0e0-f1d1-4d66-8246-c17930b43bdf",
+        "text": "Final npm package dry run passed: 120 files, 183.1 kB packed, 780.4 kB unpacked; benchmark and fixture scripts are included."
+      },
+      {
+        "id": "0d100727-74e7-4a60-b625-6688e237b600",
+        "text": "Final full scale benchmark completed at 10, 99, 100, 500, and 1000: many-small snapshot medians were 21.933 ms, 18.911 ms, 16.055 ms, 71.722 ms, and 495.146 ms respectively; canonical 99-stage snapshot median was 2.802 ms."
+      },
+      {
+        "id": "728e50f2-7af6-4ca8-8b7a-d5fa88eff889",
+        "text": "Independent deep review covered the complete committed scale boundary; its mutation-sandbox documentation blocker was resolved by clarifying the internal read-only same-instance contract, and the final review reported no blockers."
+      },
+      {
+        "id": "c342bb45-e4a7-47bc-84d0-c0a185f2b538",
+        "text": "Residual low risk: absolute performance thresholds are intentionally broad algorithmic guards but can remain sensitive on heavily constrained or contended hosts; no multi-platform timing matrix was run."
       }
     ]
   }
