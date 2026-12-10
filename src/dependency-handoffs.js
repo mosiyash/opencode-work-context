@@ -92,12 +92,14 @@ export class DependencyHandoffStore {
   }
 
   write(workspace, ledger) {
+    this.storage.assertWriteAllowed();
     const content = `${JSON.stringify(ledger, null, 2)}\n`;
     if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) fail(ERROR_CODES.DEPENDENCY_HANDOFF_LIMIT_EXCEEDED, "Dependency handoff ledger exceeds its size limit");
     atomicWrite(this.storage.dependencyHandoffsFile(workspace), content);
   }
 
   append(workspace, input) {
+    this.storage.assertWriteAllowed();
     let ledger = this.read(workspace);
     const baseRevision = ledger.revision;
     const createdAt = input.createdAt || new Date().toISOString();

@@ -320,12 +320,14 @@ export class WorkContext {
   }
 
   writeEvents(events) {
+    this.storage.assertWriteAllowed();
     this.storage.appendEvents(events);
     atomicWrite(path.join(this.storage.personalRoot, "SESSIONS.md"), renderSessions(reduceSessions(this.storage.readEvents())));
   }
 
   transact(name, fn, options = {}) {
     // All mutating operations update the shared sessions.jsonl, so they need one lock.
+    this.storage.assertWriteAllowed();
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("write"), () => {
       this.storage.assertNoSymlinks();
@@ -646,6 +648,7 @@ export class WorkContext {
   }
 
   commitCandidate(workspace, candidate, message = undefined, options = {}) {
+    this.storage.assertWriteAllowed();
     this.storage.assertSafeRoots();
     // Operations needing both locks always acquire candidate-git before write.
     return withLock(this.storage.lockPath("candidate-git"), () => {
@@ -718,6 +721,7 @@ export class WorkContext {
   inspectCommitAll(workspace, options = {}) { return { ok: true, data: this.candidates().inspectAll(workspace, options) }; }
 
   commitAll(workspace, expectedFingerprint, confirmation, options = {}) {
+    this.storage.assertWriteAllowed();
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("candidate-git"), () => {
       let publication;
@@ -782,6 +786,7 @@ export class WorkContext {
   }
 
   markDelivery(workspace, environment, commit, confirmation) {
+    this.storage.assertWriteAllowed();
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("candidate-git"), () => this.transact("delivery-mark", () =>
       this.result(this.deliveries().mark(workspace, environment, commit, confirmation), ["local:delivery"])
@@ -898,6 +903,7 @@ export class WorkContext {
   acknowledgeCommit(workspace, stage, sessionId, sha) {
     workspace = normalizeWorkspaceId(workspace);
     stage = normalizeStageId(stage);
+    this.storage.assertWriteAllowed();
     this.storage.assertSafeRoots();
     return withLock(this.storage.lockPath("git-acknowledgement"), () => {
       assertActive(this.storage.readEvents(), workspace, stage, sessionId);
@@ -1170,6 +1176,7 @@ export class WorkContext {
   }
 
   configureCapabilityProfiles(options = {}) {
+    this.storage.assertWriteAllowed();
     if (options.mode === undefined && options.mappings === undefined) fail(ERROR_CODES.INVALID_ARGUMENT, "mode or mappings is required");
     if (options.mode !== undefined && options.mappings !== undefined) fail(ERROR_CODES.INVALID_ARGUMENT, "Configure mode and mappings in separate atomic calls");
     if (options.mode !== undefined && !["advisory", "off"].includes(options.mode)) fail(ERROR_CODES.INVALID_ARGUMENT, "mode must be advisory or off");
@@ -1337,6 +1344,7 @@ export class WorkContext {
   }
 
   completeCurrentExecution(workspace, stage, sessionId, expectedRevision, options = {}) {
+    this.storage.assertWriteAllowed();
     workspace = normalizeWorkspaceId(workspace);
     stage = normalizeStageId(stage);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 0) fail(ERROR_CODES.INVALID_ARGUMENT, "expectedRevision must be a non-negative integer");

@@ -156,6 +156,8 @@ export function withLock(lockPath, fn, { owner = "work-context", session = null,
 }
 
 export class FileStorage {
+  #readScope = null;
+
   constructor(projectRoot, config = {}) {
     this.projectRoot = projectRoot;
     const storage = config.storage || {};
@@ -170,7 +172,25 @@ export class FileStorage {
     if (this.root === this.personalRoot || personalContainsRoot) fail(ERROR_CODES.INVALID_ARGUMENT, "Storage roots overlap unsafely");
     if (this.personalRoot === path.join(this.root, ".locks") || this.personalRoot.startsWith(`${path.join(this.root, ".locks")}${path.sep}`)) fail(ERROR_CODES.INVALID_ARGUMENT, "Personal root cannot overlap the lock directory");
   }
-  configure(create = true) { this.assertSafeRoots(); if (create) { ensure(this.root); ensure(this.personalRoot); } return this; }
+  configure(create = true) { this.assertSafeRoots(); if (create) { this.assertWriteAllowed(); ensure(this.root); ensure(this.personalRoot); } return this; }
+  withReadScope(callback) {
+    if (typeof callback !== "function") fail(ERROR_CODES.INVALID_ARGUMENT, "Read scope requires a callback");
+    if (callback.constructor?.name === "AsyncFunction") fail(ERROR_CODES.INVALID_STATE, "Read scope callback must be synchronous");
+    if (this.#readScope) fail(ERROR_CODES.INVALID_STATE, "Read scope cannot be nested or re-entered");
+    this.assertNoSymlinks();
+    this.#readScope = { eventsLoaded: false, events: null };
+    try {
+      const result = callback();
+      if (result && typeof result.then === "function") {
+        Promise.resolve(result).catch(() => {});
+        fail(ERROR_CODES.INVALID_STATE, "Read scope callback must be synchronous");
+      }
+      return result;
+    } finally { this.#readScope = null; }
+  }
+  assertWriteAllowed() {
+    if (this.#readScope) fail(ERROR_CODES.INVALID_STATE, "Mutations are not allowed inside a read scope");
+  }
   workspaceDir(id) { return path.join(this.root, id); }
   workspaceFile(id) { return path.join(this.workspaceDir(id), "workspace.md"); }
   knowledgeFile(id) { return path.join(this.workspaceDir(id), "KNOWLEDGE.md"); }
@@ -192,14 +212,16 @@ export class FileStorage {
     }
   }
   writeStageExecution(id, stage, record) {
+    this.assertWriteAllowed();
     validateExecutionRecord(record, id, stage);
     atomicWrite(this.stageExecutionFile(id, stage), `${JSON.stringify(record, null, 2)}\n`);
   }
   readKnowledge(id) { try { return fs.readFileSync(this.knowledgeFile(id), "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; } }
   transactionFile() { return path.join(this.root, ".locks", "transaction.json"); }
-  writeTransaction(snapshot) { atomicWrite(this.transactionFile(), JSON.stringify({ schema: 1, files: snapshot.files.map((item) => ({ file: item.file, content: item.content.toString("base64") })), externalRoots: snapshot.externalRoots }) + "\n"); }
-  clearTransaction() { fs.rmSync(this.transactionFile(), { force: true }); }
+  writeTransaction(snapshot) { this.assertWriteAllowed(); atomicWrite(this.transactionFile(), JSON.stringify({ schema: 1, files: snapshot.files.map((item) => ({ file: item.file, content: item.content.toString("base64") })), externalRoots: snapshot.externalRoots }) + "\n"); }
+  clearTransaction() { this.assertWriteAllowed(); fs.rmSync(this.transactionFile(), { force: true }); }
   recoverTransaction() {
+    this.assertWriteAllowed();
     if (!fs.existsSync(this.transactionFile())) return;
     const journalStat = fs.lstatSync(this.transactionFile());
     if (journalStat.isSymbolicLink() || !journalStat.isFile()) fail(ERROR_CODES.STORAGE_ERROR, "Invalid transaction journal path");
@@ -257,6 +279,7 @@ export class FileStorage {
     } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   assertNoSymlinks() {
+    if (this.#readScope) return;
     this.assertSafeRoots();
     const walk = (dir) => {
       if (!fs.existsSync(dir)) return;
@@ -274,6 +297,7 @@ export class FileStorage {
     if (this.personalRoot !== this.root && !this.personalRoot.startsWith(`${this.root}${path.sep}`)) walk(this.personalRoot);
   }
   restore(snapshot) {
+    this.assertWriteAllowed();
     const keep = path.join(this.root, ".locks");
     if (fs.existsSync(this.root)) {
       for (const entry of fs.readdirSync(this.root, { withFileTypes: true })) {
@@ -298,8 +322,9 @@ export class FileStorage {
     }
   }
   readCanonical(file) { try { return parseFrontmatter(fs.readFileSync(file, "utf8")); } catch (error) { if (error.code === "ENOENT") fail(ERROR_CODES.NOT_FOUND, `Missing ${file}`); throw error; } }
-  writeMarkdown(file, data, body) { atomicWrite(file, renderMarkdown(data, body)); }
+  writeMarkdown(file, data, body) { this.assertWriteAllowed(); atomicWrite(file, renderMarkdown(data, body)); }
   appendEvents(events) {
+    this.assertWriteAllowed();
     ensure(path.dirname(this.sessionFile()));
     const current = fs.existsSync(this.sessionFile()) ? fs.readFileSync(this.sessionFile(), "utf8") : "";
     let previousTimestamp = current.trim().split("\n").filter(Boolean).at(-1);
@@ -316,13 +341,25 @@ export class FileStorage {
     atomicWrite(this.sessionFile(), current + monotonic.map((item) => JSON.stringify(item)).join("\n") + "\n");
   }
   readEvents() {
+    if (this.#readScope?.eventsLoaded) return this.#readScope.events.map((item) => ({ ...item, data: { ...item.data } }));
     this.assertNoSymlinks();
     try {
       const events = fs.readFileSync(this.sessionFile(), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
       validateEventStream(events);
+      if (this.#readScope) {
+        this.#readScope.events = Object.freeze(events.map((item) => Object.freeze({ ...item, data: Object.freeze({ ...item.data }) })));
+        this.#readScope.eventsLoaded = true;
+        return this.#readScope.events.map((item) => ({ ...item, data: { ...item.data } }));
+      }
       return events;
     } catch (error) {
-      if (error.code === "ENOENT") return [];
+      if (error.code === "ENOENT") {
+        if (this.#readScope) {
+          this.#readScope.events = Object.freeze([]);
+          this.#readScope.eventsLoaded = true;
+        }
+        return [];
+      }
       if (error.code === ERROR_CODES.STORAGE_ERROR) throw error;
       fail(ERROR_CODES.STORAGE_ERROR, "Invalid session event log", { cause: error.message });
     }

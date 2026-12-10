@@ -238,6 +238,7 @@ export class DeliveryStore {
   }
 
   mark(workspace, environment, commit, confirmation) {
+    this.context.storage.assertWriteAllowed();
     workspace = this.assertWorkspace(workspace);
     environment = normalizeEnvironment(environment);
     if (confirmation !== "DELIVERY_CONFIRMED") fail(ERROR_CODES.CONFIRMATION_REQUIRED, "Marking delivery requires DELIVERY_CONFIRMED confirmation");

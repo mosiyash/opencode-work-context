@@ -87,6 +87,7 @@ export function validateCapabilityMappings(mappings) {
 }
 
 export function configureCapabilityMappings(storage, mappings, options = {}) {
+  storage.assertWriteAllowed();
   if (options.scope === "global") {
     configureGlobal(mappings, options.homeDir ? { homeDir: options.homeDir } : {});
     return globalConfigPath(options.homeDir);
@@ -101,6 +102,7 @@ export function configureCapabilityMappings(storage, mappings, options = {}) {
 }
 
 export function resetCapabilityMappings(storage, options = {}) {
+  storage.assertWriteAllowed();
   if (options.scope === "global") {
     return { removed: resetGlobal(options.homeDir ? { homeDir: options.homeDir } : {}), file: globalConfigPath(options.homeDir) };
   }

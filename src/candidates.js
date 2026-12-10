@@ -107,12 +107,14 @@ export class CandidateStore {
   }
 
   write(data, patch = null) {
+    this.context.storage.assertWriteAllowed();
     validateCandidate(data, data.candidate);
     atomicWrite(this.metadataFile(data.candidate), `${JSON.stringify(data, null, 2)}\n`);
     if (patch !== null) atomicWrite(this.patchFile(data.candidate), patch);
   }
 
   create(workspace, title, message = null, options = {}) {
+    this.context.storage.assertWriteAllowed();
     workspace = options.allowStandard ? this.assertWorkspace(workspace) : this.assertStartup(workspace);
     if (!title?.trim()) fail(ERROR_CODES.INVALID_ARGUMENT, "Candidate title is required");
     const strategy = options.strategy ?? "exact";
@@ -223,6 +225,7 @@ export class CandidateStore {
   }
 
   confirmCoverage(workspace, id, selectedStages, confirmation) {
+    this.context.storage.assertWriteAllowed();
     workspace = this.assertStartup(workspace);
     if (confirmation !== "INTEGRATION_COVERAGE_CONFIRMED") fail(ERROR_CODES.CANDIDATE_COVERAGE_CONFIRMATION_REQUIRED, "Candidate coverage requires the exact INTEGRATION_COVERAGE_CONFIRMED confirmation");
     const data = this.read(id, workspace, true);
@@ -318,6 +321,7 @@ export class CandidateStore {
   }
 
   capture(workspace, id, input, options = {}) {
+    this.context.storage.assertWriteAllowed();
     workspace = options.allowStandard ? this.assertWorkspace(workspace) : this.assertStartup(workspace);
     const data = this.read(id, workspace);
     if (data.status !== "draft") fail(ERROR_CODES.INVALID_STATE, "Only draft candidates can be captured", { status: data.status });
@@ -342,6 +346,7 @@ export class CandidateStore {
   }
 
   setStatus(workspace, id, status, options = {}) {
+    this.context.storage.assertWriteAllowed();
     workspace = options.allowStandard ? this.assertWorkspace(workspace) : this.assertStartup(workspace);
     const data = this.read(id, workspace, true);
     if (status === "ready" && data.status !== "draft") fail(ERROR_CODES.INVALID_STATE, "Only draft candidates can become ready", { status: data.status });
@@ -356,6 +361,7 @@ export class CandidateStore {
   }
 
   commit(workspace, id, message = undefined, options = {}) {
+    this.context.storage.assertWriteAllowed();
     workspace = options.allowStandard ? this.assertWorkspace(workspace) : this.assertStartup(workspace);
     const data = this.read(id, workspace, true);
     if (data.status !== "ready") fail(ERROR_CODES.INVALID_STATE, "Only ready candidates can be committed", { status: data.status });
@@ -470,6 +476,7 @@ export class CandidateStore {
   }
 
   commitAll(workspace, expectedFingerprint, confirmation, options = {}) {
+    this.context.storage.assertWriteAllowed();
     if (confirmation !== "COMMIT_ALL_CONFIRMED") fail(ERROR_CODES.COMMIT_ALL_CONFIRMATION_REQUIRED, "Commit all requires the exact COMMIT_ALL_CONFIRMED confirmation");
     if (typeof expectedFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(expectedFingerprint)) fail(ERROR_CODES.INVALID_ARGUMENT, "Expected fingerprint must be a SHA-256 hash");
     const inspection = this.inspectAll(workspace, { ...options, includePatch: true });

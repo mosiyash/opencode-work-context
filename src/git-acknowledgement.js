@@ -72,6 +72,7 @@ const resolveCommit = (root, value) => {
 const isAncestor = (root, ancestor, descendant) => git(root, ["merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
 
 export function initializeGitCheckpoint(storage, { workspace, stage, sessionId }) {
+  storage.assertWriteAllowed();
   let state;
   try { state = repository(storage.projectRoot); } catch (error) {
     if ([ERROR_CODES.NOT_GIT_REPOSITORY, ERROR_CODES.GIT_ACKNOWLEDGEMENT_CHECKPOINT_MISSING, ERROR_CODES.GIT_ACKNOWLEDGEMENT_DETACHED_HEAD].includes(error.code)) return null;
@@ -86,6 +87,7 @@ export function initializeGitCheckpoint(storage, { workspace, stage, sessionId }
 }
 
 export function acknowledgeGitCommit(storage, { workspace, stage, sessionId, sha, publication = null }) {
+  storage.assertWriteAllowed();
   const input = assertAcknowledgementHash(sha);
   const checkpoint = checkpointFor(storage.personalRoot, sessionId);
   if (!checkpoint.value) fail(ERROR_CODES.GIT_ACKNOWLEDGEMENT_CHECKPOINT_MISSING, "No Git checkpoint exists for this active session");

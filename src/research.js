@@ -163,6 +163,7 @@ const appendOutcome = (storage, workspace, outcome) => {
 export class ResearchStore {
   constructor(context) { this.context = context; this.storage = context.storage; }
   prepare(workspace, stage, session, task, records) {
+    this.storage.assertWriteAllowed();
     const normalizedTask = normalizeResearchTask(task);
     session = normalizeResearchSession(session);
     const selected = retrieveKnowledge(records, normalizedTask);
@@ -181,6 +182,7 @@ export class ResearchStore {
     return { receipt: { id: receipt.id, task: receipt.task, expires_at: receipt.expires_at }, knowledge: selected, review: reviewCandidates(records, selected), drift, enforcement: this.storage.config.knowledge.drift_enforcement };
   }
   close(workspace, stage, session, input, records) {
+    this.storage.assertWriteAllowed();
     session = normalizeResearchSession(session);
     const receiptId = input.receiptId;
     if (typeof receiptId !== "string" || !receiptId) fail(ERROR_CODES.INVALID_ARGUMENT, "Research receipt ID is required");

@@ -10,6 +10,7 @@ export function renderSessions(sessions) {
   return `# Sessions\n\n| # | Stage | Summary | State | Updated |\n|---:|---:|---|---|---|\n${rows || "| - | - | No sessions | - | - |"}\n`;
 }
 export function generateProjections(storage) {
+  storage.assertWriteAllowed();
   const dirs = fs.existsSync(storage.root) ? fs.readdirSync(storage.root, { withFileTypes: true }).filter((item) => item.isDirectory() && /^\d{6}$/.test(item.name)) : [];
   const workspaces = dirs.map((item) => storage.readWorkspace(item.name));
   atomicWrite(path.join(storage.root, "INDEX.md"), renderIndex(workspaces));

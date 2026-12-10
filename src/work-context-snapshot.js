@@ -79,29 +79,31 @@ const readWorkspace = (context, record, currentSession, capabilityMappings) => {
 export function readWorkContextSnapshot({ projectRoot, sessionId } = {}) {
   try {
     const context = WorkContext.openExisting(projectRoot, { sessionId, actor: "OpenCode TUI" });
-    const currentSession = sessionFor(context, sessionId);
-    const sessionDiagnostics = context.diagnoseSessionAssociations(sessionId || null).data;
-    const capabilityMappings = capabilityProfileMode(context.storage) === "advisory" ? readCapabilityMappings(context.storage) : null;
-    const workspaces = context.listWorkspaces().data
-      .sort((left, right) => left.workspace.localeCompare(right.workspace))
-      .map((record) => readWorkspace(context, record, currentSession, capabilityMappings));
-    const currentWorkspace = currentSession?.workspace
-      && workspaces.some((workspace) => workspace.id === currentSession.workspace)
-      ? currentSession.workspace
-      : null;
-    return {
-      ok: true,
-      data: {
-        schema: 1,
-        workspaces,
-        currentWorkspace,
-        currentStage: currentWorkspace
-          ? workspaces.find((workspace) => workspace.id === currentWorkspace)?.currentStage || null
-          : null,
-        sessionDiagnostics,
-        generatedAt: new Date().toISOString(),
-      },
-    };
+    return context.storage.withReadScope(() => {
+      const currentSession = sessionFor(context, sessionId);
+      const sessionDiagnostics = context.diagnoseSessionAssociations(sessionId || null).data;
+      const capabilityMappings = capabilityProfileMode(context.storage) === "advisory" ? readCapabilityMappings(context.storage) : null;
+      const workspaces = context.listWorkspaces().data
+        .sort((left, right) => left.workspace.localeCompare(right.workspace))
+        .map((record) => readWorkspace(context, record, currentSession, capabilityMappings));
+      const currentWorkspace = currentSession?.workspace
+        && workspaces.some((workspace) => workspace.id === currentSession.workspace)
+        ? currentSession.workspace
+        : null;
+      return {
+        ok: true,
+        data: {
+          schema: 1,
+          workspaces,
+          currentWorkspace,
+          currentStage: currentWorkspace
+            ? workspaces.find((workspace) => workspace.id === currentWorkspace)?.currentStage || null
+            : null,
+          sessionDiagnostics,
+          generatedAt: new Date().toISOString(),
+        },
+      };
+    });
   } catch (error) {
     return errorResult(error);
   }
