@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 25,
+  "revision": 26,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T07:23:23.124Z",
+  "updated_at": "2026-12-10T07:24:08.881Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -37,14 +37,13 @@
       {
         "id": "c8610a1b-d3aa-404f-b365-9af9cecb48b0",
         "text": "Reproduce and eliminate the active-client TUI freeze after work_context_acknowledge_commit, tracing the tool completion and result-delivery boundary without relying on same-session multi-pane behavior."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "a118d8ac-665b-4a96-b30a-cc0df3673dd7",
         "text": "Prevent synchronous TUI snapshot and attention refreshes while a work_context_* tool is active, then perform one bounded refresh after completion."
       }
     ],
+    "remaining": [],
     "decisions": [
       {
         "id": "177d352f-96d5-49ac-8740-86b5a4b2555e",
