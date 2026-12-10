@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 3,
+  "revision": 4,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:25:12.322Z",
+  "updated_at": "2026-12-10T04:26:31.088Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -13,12 +13,13 @@
         "text": "Eliminate UI input freezes caused by all work_context_* operations while preserving concurrency safety and operation contracts."
       }
     ],
-    "completed": [],
-    "remaining": [
+    "completed": [
       {
         "id": "13ec02bb-987f-4cc1-b70c-b3033a390954",
         "text": "Profile shared work_context_* execution paths plus complete-current and add-stage hotspots to identify event-loop blocking and contention."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "3d97b3ab-f2b0-4deb-ba0e-1a6b3c1a4cc1",
         "text": "Replace event-loop-blocking shared execution with asynchronous or bounded execution using the smallest safe architectural change."
