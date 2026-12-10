@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 3,
+  "revision": 5,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:20:35.489Z",
+  "updated_at": "2026-12-10T08:25:30.058Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -71,6 +71,30 @@
       {
         "id": "2de062c9-87ab-4218-a32f-dcfb2828a557",
         "text": "Use many-small snapshot growth as the primary optimization signal: measured warm median increased from about 9.3 ms at 10 workspaces to 74.68 s at 1000, while bounded dependency rendering stayed below 0.5 ms at 1000 stages."
+      },
+      {
+        "id": "8d74a5d3-7ed3-4c13-a11b-095be9cb1a50",
+        "text": "Select a private operation-local read scope as the smallest compatible optimization: one symlink safety scan and one parsed session event generation per synchronous snapshot, with no reuse after the operation returns and no access from mutation paths."
+      },
+      {
+        "id": "6bb2e61d-96b2-4636-a4c8-df5e62f11a59",
+        "text": "Preserve standalone read behavior and public result shapes; scope state belongs to one FileStorage instance, rejects asynchronous or re-entrant escape, clears in finally, and defensively protects cached events."
+      },
+      {
+        "id": "54d849f2-e265-451f-853e-7b55756ce3a7",
+        "text": "Defer persistent summary indexes, process-global caches, incremental invalidation, handoff memoization, active-frontier indexes, compact execution result changes, and lazy detail loading until post-fix evidence justifies their additional contracts."
+      },
+      {
+        "id": "33b0f3b6-d4d6-4e87-a07a-f59814269946",
+        "text": "Do not implement physical reshaping, archive migration, authoritative storage changes, mode-specific persistence, or wider canonical stage IDs without a proposed ADR and compatibility analysis."
+      },
+      {
+        "id": "2bbfc0b7-171f-4925-b37f-eb783de9e637",
+        "text": "Keep the existing supported mutation model explicit: structured writers use locking and atomic replacement and never create symlinks; concurrent direct external storage mutation is unsupported and no adversarial post-scan TOCTOU guarantee is claimed."
+      },
+      {
+        "id": "eec428fb-d216-47d9-9a74-8f6b1c23d184",
+        "text": "Treat session event memoization as an internal consistency improvement, not as a separately benchmark-proven latency optimization or a point-in-time snapshot of other artifacts."
       }
     ],
     "blockers": [],
@@ -102,6 +126,14 @@
       {
         "id": "f9d8b4c2-883a-4084-9fc5-6a91b8e1d0ae",
         "text": "Independent review blockers were resolved by explicit ledger selection and generation-aware handoff fixtures."
+      },
+      {
+        "id": "5b75753a-aa34-4468-bcb3-210b61af20b4",
+        "text": "Selected design is documented in docs/scale-audit.md with explicit scope lifetime, invariants, and deferred alternatives."
+      },
+      {
+        "id": "ba68a67b-7173-48db-a09c-ac6ef2e5437b",
+        "text": "Deep architecture review blockers were resolved by documenting concurrency assumptions, strict scope isolation, mutation exclusion, finally cleanup, defensive event ownership, and required symlink regressions."
       }
     ]
   }

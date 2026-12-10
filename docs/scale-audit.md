@@ -96,6 +96,78 @@ compatibility analysis before implementation. The synthetic 100-, 500-, and
 1000-stage models verify that renderer ordering and range formatting themselves
 handle wider numeric identifiers, but they do not claim persistence support.
 
+## Selected optimization boundary
+
+The smallest evidence-backed implementation is an operation-local read scope
+for the two snapshot entry points:
+
+1. Verify storage symlink safety once at the start of one synchronous snapshot
+   and reuse that successful verification for nested reads in the same scope.
+2. Parse and validate the session event stream once per scope and reuse the
+   immutable in-memory result while that snapshot is assembled.
+3. End the scope before returning, including error paths. The next poll, tool
+   call, or switcher open starts a fresh scope and re-reads storage.
+4. Preserve standalone `listWorkspaces`, `listStages`, and `readEvents`
+   behavior outside a scope, including their existing safety checks.
+
+This boundary directly targets the superlinear many-small-workspace result
+without changing canonical files, public result shapes, stage identifiers,
+workspace-mode semantics, or cross-process freshness between operations. It is
+also shared by standard and startup workspaces; startup mode does not acquire a
+different persistence contract or a recommendation to split one product.
+
+The scope may use request-local memoization only for data that is immutable
+during the synchronous operation. It must not become a process-global cache,
+watcher-driven cache, persisted summary index, or time-based freshness policy.
+Those alternatives introduce invalidation and recovery contracts that are not
+necessary for the measured bottleneck.
+
+The implementation must enforce these isolation invariants:
+
+- The scope is private to one `FileStorage` instance and one synchronous
+  snapshot callback. Returning a promise is invalid.
+- Nested reads in that callback may reuse the same scope, but nested scope
+  creation and cross-instance or re-entrant sharing are rejected.
+- Scope state is cleared in `finally` after success and every failure.
+- Transactions, recovery, snapshots used for rollback, and all mutation paths
+  remain outside read scopes and always perform their existing safety checks.
+- A cached event generation is internally immutable or defensively copied so a
+  nested consumer cannot alter later session-derived fields.
+- The event cache provides internal consistency for one result only. It does
+  not turn independently read workspace, stage, candidate, delivery,
+  capability, or handoff files into a point-in-time filesystem snapshot.
+
+The supported storage mutation model is also explicit. Work Context writers
+use the repository-local lock and atomic replacement and never create
+symlinks. Concurrent direct filesystem mutation by an external process is
+unsupported; the existing path-based scan/read sequence is already not an
+adversarial TOCTOU boundary. Under that same supported model, one scan at scope
+entry preserves the symlink policy. A regression test must introduce a symlink
+before scope entry and confirm rejection. If protection against hostile
+post-scan path substitution becomes a requirement, it needs a race-resistant
+descriptor or locking design rather than memoization.
+
+The benchmark strongly indicates that repeated whole-tree scans dominate the
+many-small workload. Its many-small fixture has no session events, so event
+memoization is selected for deterministic session-field consistency and to
+remove obvious duplicate parsing, not claimed as an independently measured
+latency bottleneck.
+
+### Deferred by evidence or contract
+
+- Compact execution mutation results and lazy execution details remain useful
+  response-size candidates, but the current read model is bounded and its
+  measured expansion is secondary to snapshot traversal.
+- Handoff-ledger memoization, active-frontier summaries, and readiness indexes
+  are deferred until a benchmark demonstrates that they dominate after the
+  operation-local scan fix.
+- Incremental filesystem invalidation and persisted summary indexes are
+  deferred because they add cache-coherency and recovery behavior.
+- Physical directory reshaping, archive migration, authoritative storage
+  changes, and mode-specific persistence remain ADR-requiring architecture.
+- Three-digit and larger canonical stage IDs require a separate compatibility
+  and migration decision across every stage-bearing artifact.
+
 ## Residual audit limits
 
 - The benchmark does not assert machine-specific latency thresholds.
