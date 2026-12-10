@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 10,
+  "revision": 11,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:46:26.429Z",
+  "updated_at": "2026-12-10T08:49:25.799Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -99,6 +99,10 @@
       {
         "id": "cedf8324-b653-4ef3-bbb4-eb403a8d27eb",
         "text": "Guard the read scope across the full exported storage-aware mutation surface, not only WorkContext transact operations, so no supported mutator can reuse read-scope safety state."
+      },
+      {
+        "id": "07d4e31e-1c4f-4235-878d-8809ca323936",
+        "text": "Document the wider-stage-ID follow-up as an ADR trigger and decision outline only; do not treat it or the separately deferred cache, index, archive, and mode-specific persistence options as accepted architecture."
       }
     ],
     "blockers": [],
@@ -174,6 +178,14 @@
       {
         "id": "09ea4994-742e-4774-a8c8-b81598b9c686",
         "text": "Repository language check passed for 463 files; git diff check passed; independent regression review found no blockers."
+      },
+      {
+        "id": "4159e8b1-df48-4d48-818e-c5b706d382ab",
+        "text": "Scale audit now documents implemented read-scope behavior, post-change evidence, fixture-specific regression thresholds, bounded residual costs, the canonical 99-stage limit, and an explicitly unaccepted ADR follow-up outline."
+      },
+      {
+        "id": "82601d25-127c-4cf3-87dd-84b4719e56cb",
+        "text": "Documentation language check and git diff check passed; independent documentation review found no remaining blockers."
       }
     ]
   }

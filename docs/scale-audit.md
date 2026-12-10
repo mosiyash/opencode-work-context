@@ -60,19 +60,20 @@ bytes. Its deliberately
 large revision-60 execution ledger occupied 11,418 canonical bytes and 20,079
 read-model bytes, a 1.76x expansion.
 
-## Current hot paths
+## Residual hot paths
 
-The audit identifies these current costs without changing production behavior:
+The operation-local read scope removes repeated safety scans and repeated event
+parsing while a snapshot is assembled. The following costs remain:
 
 1. `readWorkContextSnapshot` lists all workspaces and calls `listStages` for
-   every workspace.
-2. `listWorkspaces`, `listStages`, and session reads recursively verify the
-   complete storage tree for symlinks. A workspace snapshot therefore repeats
-   whole-tree traversal while loading each workspace.
-3. `readStagesSnapshot` loads every canonical stage, validates the complete
-   dependency graph, and rereads the complete session event stream. Dependency
-   context rereads and filters the handoff ledger for each visible dependent
-   stage.
+   every workspace, but all of those reads share one safety scan.
+2. Standalone `listWorkspaces`, `listStages`, and session reads still verify the
+   complete storage tree for symlinks on every operation.
+3. `readStagesSnapshot` still loads every canonical stage, validates the complete
+   dependency graph, and repeatedly reduces the one scoped session-event
+   generation for stage-specific fields. Dependency context rereads and filters
+   the handoff ledger for each visible dependent stage; that ledger remains
+   bounded to 500 records and 512 KiB.
 4. TUI polling calls the complete stages snapshot path; generation checks can
    discard stale results only after their filesystem work has happened.
 5. Execution reads load the complete bounded JSON record and return compatible
@@ -96,9 +97,9 @@ compatibility analysis before implementation. The synthetic 100-, 500-, and
 1000-stage models verify that renderer ordering and range formatting themselves
 handle wider numeric identifiers, but they do not claim persistence support.
 
-## Selected optimization boundary
+## Implemented optimization boundary
 
-The smallest evidence-backed implementation is an operation-local read scope
+The implemented compatible optimization is an operation-local read scope
 for the two snapshot entry points:
 
 1. Verify storage symlink safety once at the start of one synchronous snapshot
@@ -122,7 +123,7 @@ watcher-driven cache, persisted summary index, or time-based freshness policy.
 Those alternatives introduce invalidation and recovery contracts that are not
 necessary for the measured bottleneck.
 
-The implementation must enforce these isolation invariants:
+The implementation enforces these isolation invariants:
 
 - The scope is private to one `FileStorage` instance and one synchronous
   snapshot callback. Returning a promise is invalid.
@@ -147,11 +148,38 @@ before scope entry and confirm rejection. If protection against hostile
 post-scan path substitution becomes a requirement, it needs a race-resistant
 descriptor or locking design rather than memoization.
 
-The benchmark strongly indicates that repeated whole-tree scans dominate the
-many-small workload. Its many-small fixture has no session events, so event
-memoization is selected for deterministic session-field consistency and to
-remove obvious duplicate parsing, not claimed as an independently measured
-latency bottleneck.
+The baseline benchmark strongly indicates that repeated whole-tree scans
+dominate the many-small workload. Its many-small fixture has no session events,
+so event memoization is selected for deterministic session-field consistency
+and to remove obvious duplicate parsing, not claimed as an independently
+measured latency bottleneck.
+
+## Post-change behavior and regression thresholds
+
+On the same Linux host used for the baseline, the 100-workspace snapshot warm
+median decreased from about 382.3 ms to 18.8 ms with unchanged serialized result
+bytes. This comparison is evidence for the selected boundary, not a portable
+performance guarantee.
+
+`test/read-scope-scale.test.js` protects the contract and uses deliberately
+generous, fixture-specific thresholds to detect algorithmic regressions rather
+than small host timing differences. Response thresholds describe these fixed
+fixtures, not maximum production snapshot sizes:
+
+| Workload | Assertion |
+| --- | --- |
+| 100 standard workspaces | Warm snapshot median below 250 ms and at most 35% of the scan-amplified read path; response below 60,000 bytes |
+| Canonical 99-stage startup workspace | Warm stages-snapshot median below 250 ms; response below 40,000 bytes |
+| Bounded execution ledger | Compatibility read model no larger than twice the canonical record |
+| Normalized 1000-stage model | Warm dependency-render median below 100 ms; output below 60,000 bytes |
+
+The regression suite also verifies rejection of a symlink present before scope
+entry, synchronous-only and non-nested scope lifetime, cleanup after failures,
+mutation exclusion across exported stores and storage primitives, defensive
+event ownership, fresh events between scopes, one safety traversal per scope,
+mixed canonical status and dependency shapes, and numeric rendering through
+stage 1000. The normalized large-stage checks do not expand canonical storage
+support beyond 99 stages.
 
 ### Deferred by evidence or contract
 
@@ -168,9 +196,30 @@ latency bottleneck.
 - Three-digit and larger canonical stage IDs require a separate compatibility
   and migration decision across every stage-bearing artifact.
 
+## Proposed architectural follow-up
+
+If a product needs more than 99 canonical stages in one workspace, propose an
+ADR before implementation. The ADR should decide at least:
+
+- whether canonical identifiers become variable-width numeric strings or use a
+  new opaque format;
+- how filenames, dependencies, sessions, handoffs, candidates, research,
+  publication records, and existing two-digit projections are migrated or read
+  compatibly;
+- whether mixed old/new repositories are supported and how rollback works;
+- which creation, ordering, range-rendering, package, and upgrade checks prove
+  compatibility.
+
+This is a proposal trigger and decision outline, not an accepted architecture.
+Persistent summary indexes, incremental invalidation, physical archive
+reshaping, and mode-specific persistence should remain separate ADR candidates
+and require new evidence after the operation-local optimization.
+
 ## Residual audit limits
 
 - The benchmark does not assert machine-specific latency thresholds.
+- The regression thresholds are broad guards for algorithmic regressions, not
+  service-level objectives or promises for every filesystem and host.
 - It measures warm reads, not fixture construction or mutation transaction
   snapshots.
 - The handoff fixture preserves generation-aware dependency traversal and
