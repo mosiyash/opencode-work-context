@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 8,
+  "revision": 9,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:38:44.889Z",
+  "updated_at": "2026-12-10T08:45:53.902Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -158,6 +158,22 @@
       {
         "id": "1279a6f4-dfc2-4b64-89ed-a79783766032",
         "text": "Final independent implementation review found no remaining blockers."
+      },
+      {
+        "id": "1344a9c6-6da9-477b-9163-901093bb31c6",
+        "text": "Regression/performance matrix passed: 6 passed, 0 failed; it covers scope safety, cleanup, mutation exclusion, event freshness, empty-event caching, both scale models, response bounds, and large-ID rendering."
+      },
+      {
+        "id": "b194c26f-0552-4b02-9ba0-2364b157f00e",
+        "text": "Explicit warm-median thresholds passed for 100-workspace scoped snapshots, scan-amplified comparison, canonical 99-stage startup snapshots, and 1000-stage rendering."
+      },
+      {
+        "id": "4595b5b1-43c9-4043-80a1-f6c9f06e6bff",
+        "text": "Full npm test with scale coverage passed: 470 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "09ea4994-742e-4774-a8c8-b81598b9c686",
+        "text": "Repository language check passed for 463 files; git diff check passed; independent regression review found no blockers."
       }
     ]
   }
