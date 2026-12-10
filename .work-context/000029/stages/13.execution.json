@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 2,
+  "revision": 3,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:18:17.346Z",
+  "updated_at": "2026-12-10T08:20:35.489Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -21,13 +21,14 @@
         "text": "Keep implementation changes compatible and minimal; propose an ADR before any physical reshaping, migration, authoritative storage change, or mode-specific persistence contract."
       }
     ],
-    "completed": [],
-    "remaining": [
+    "completed": [
       {
         "id": "a6d8d34d-4060-46b3-9b24-b2f5d268f014",
         "text": "Build reproducible scale fixtures and benchmark/audit the current hot paths",
         "details": "Measure snapshot, workspace-list, TUI refresh, dependency traversal, and execution-result costs for both workload models; verify numeric ordering and range rendering beyond two-digit stage IDs; identify concrete repeated reads, oversized responses, duplicated representations, unbounded history, status divergence, and manual joins."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "47b0e7b2-89bc-45ad-a057-d11633478ab6",
         "text": "Define the smallest compatible optimization boundary from benchmark evidence",
