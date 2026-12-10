@@ -1398,7 +1398,7 @@ test("TUI loader is outside the server plugin autoscan path", () => {
 test("server plugin remains usable without TUI APIs", async () => {
   const server = (await import("../plugin/work-context.js")).default;
   const hooks = await server({ client: { session: { get: async () => ({ data: {} }) } }, directory: "/tmp/project", worktree: "/tmp/project" });
-  assert.deepEqual(Object.keys(hooks).sort(), ["dispose", "event", "experimental.chat.system.transform", "tool", "tool.execute.after"]);
+  assert.deepEqual(Object.keys(hooks).sort(), ["dispose", "experimental.chat.system.transform", "tool", "tool.execute.after"]);
   await hooks.dispose();
 });
 

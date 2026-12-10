@@ -27,7 +27,7 @@ const cancelled = () => {
 const schedulerFor = (project) => {
   const existing = projectSchedulers.get(project);
   if (existing) return existing;
-  const created = { tail: Promise.resolve(), generation: 0, disposing: false, workerExits: new Set() };
+  const created = { tail: Promise.resolve(), generation: 0, disposing: false, disposePromise: null, leases: 0, worker: null, workerReady: null, workerExits: new Set(), nextRequestId: 1, pending: new Map() };
   projectSchedulers.set(project, created);
   return created;
 };
@@ -42,43 +42,87 @@ const trackWorker = (scheduler, worker) => {
   };
 };
 
-const executeInWorker = (scheduler, tool, args, context, options) => new Promise((resolve, reject) => {
+const rejectPending = (scheduler, message) => {
+  for (const { reject } of scheduler.pending.values()) {
+    const error = new Error(message);
+    error.outcomeUnknown = true;
+    reject(error);
+  }
+  scheduler.pending.clear();
+};
+
+const createProjectWorker = (scheduler) => {
   let worker;
   try {
-    worker = new Worker(workerUrl, {
-      workerData: { tool, args, context: workerContext(context), ...(options ? { options } : {}) },
-    });
+    worker = new Worker(workerUrl);
   } catch (error) {
-    reject(error);
-    return;
+    return Promise.reject(error);
   }
+  scheduler.worker = worker;
   const untrack = trackWorker(scheduler, worker);
-  let settled = false;
-  worker.once("message", (message) => {
-    settled = true;
+  let readyResolve;
+  let readyReject;
+  let ready = false;
+  scheduler.workerReady = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  worker.on("message", (message) => {
+    if (message.ready) {
+      ready = true;
+      worker.unref();
+      readyResolve();
+      return;
+    }
+    const pending = scheduler.pending.get(message.id);
+    if (!pending) return;
+    scheduler.pending.delete(message.id);
+    if (scheduler.pending.size === 0) worker.unref();
     if (message.error) {
       const error = new Error(message.error.message);
       error.outcomeUnknown = true;
-      reject(error);
-      return;
-    }
-    resolve(message);
-    try { Promise.resolve(worker.terminate()).catch(() => {}); } catch {}
+      pending.reject(error);
+    } else pending.resolve(message);
   });
   worker.once("error", (error) => {
-    settled = true;
-    error.outcomeUnknown = true;
-    reject(error);
+    if (ready) error.outcomeUnknown = true;
+    readyReject(error);
+    if (ready) rejectPending(scheduler, error.message);
   });
   worker.once("exit", (code) => {
     untrack();
-    if (!settled) {
-      const error = new Error(`Work-context worker exited without a result (code ${code})`);
-      error.outcomeUnknown = true;
+    if (scheduler.worker === worker) {
+      scheduler.worker = null;
+      scheduler.workerReady = null;
+    }
+    const message = `Work-context worker exited without a result (code ${code})`;
+    const error = new Error(message);
+    if (ready) error.outcomeUnknown = true;
+    readyReject(error);
+    if (ready) rejectPending(scheduler, message);
+  });
+  return scheduler.workerReady;
+};
+
+const ensureProjectWorker = async (scheduler) => {
+  if (!scheduler.worker) await createProjectWorker(scheduler);
+  else await scheduler.workerReady;
+  return scheduler.worker;
+};
+
+const executeInWorker = async (scheduler, tool, args, context, options) => {
+  const worker = await ensureProjectWorker(scheduler);
+  const id = scheduler.nextRequestId;
+  scheduler.nextRequestId += 1;
+  return new Promise((resolve, reject) => {
+    scheduler.pending.set(id, { resolve, reject });
+    try {
+      worker.ref();
+      worker.postMessage({ id, tool, args, context: workerContext(context), ...(options ? { options } : {}) });
+    } catch (error) {
+      scheduler.pending.delete(id);
+      if (scheduler.pending.size === 0) worker.unref();
       reject(error);
     }
   });
-});
+};
 
 const schedule = (context, execute) => {
   const project = projectKey(context);
@@ -105,15 +149,57 @@ const schedule = (context, execute) => {
   });
 };
 
+const disposeScheduler = (project, scheduler) => {
+  if (scheduler.disposePromise) return scheduler.disposePromise;
+  scheduler.disposing = true;
+  scheduler.generation += 1;
+  scheduler.disposePromise = (async () => {
+    await scheduler.tail;
+    let terminationError;
+    try {
+      if (scheduler.worker) await scheduler.worker.terminate();
+    } catch (error) {
+      terminationError = error;
+    } finally {
+      while (scheduler.workerExits.size > 0) await Promise.allSettled([...scheduler.workerExits]);
+      if (projectSchedulers.get(project) === scheduler) projectSchedulers.delete(project);
+    }
+    if (terminationError) throw terminationError;
+  })();
+  return scheduler.disposePromise;
+};
+
 export async function disposeToolWorkers(context) {
   const project = projectKey(context);
   const scheduler = projectSchedulers.get(project);
   if (!scheduler) return;
-  scheduler.disposing = true;
-  scheduler.generation += 1;
-  await scheduler.tail;
-  while (scheduler.workerExits.size > 0) await Promise.allSettled([...scheduler.workerExits]);
-  if (projectSchedulers.get(project) === scheduler) projectSchedulers.delete(project);
+  scheduler.leases = 0;
+  await disposeScheduler(project, scheduler);
+}
+
+export async function warmToolWorkers(context) {
+  const project = projectKey(context);
+  let scheduler = schedulerFor(project);
+  if (scheduler.disposing) {
+    await scheduler.disposePromise;
+    scheduler = schedulerFor(project);
+  }
+  scheduler.leases += 1;
+  try {
+    await ensureProjectWorker(scheduler);
+  } catch (error) {
+    scheduler.leases -= 1;
+    throw error;
+  }
+  let released = false;
+  return {
+    async dispose() {
+      if (released) return;
+      released = true;
+      scheduler.leases = Math.max(0, scheduler.leases - 1);
+      if (scheduler.leases === 0) await disposeScheduler(project, scheduler);
+    },
+  };
 }
 
 export function offloadToolDefinitions(definitions, { workerOptions } = {}) {

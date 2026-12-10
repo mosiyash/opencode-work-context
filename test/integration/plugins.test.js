@@ -15,6 +15,25 @@ const rewriteStartedSessionAsLegacy = (context, sessionId) => {
   fs.writeFileSync(context.storage.sessionFile(), `${events.map(JSON.stringify).join("\n")}\n`);
 };
 
+const waitFor = async (predicate, message = "condition was not satisfied") => {
+  const deadline = Date.now() + 1_000;
+  while (!predicate()) {
+    if (Date.now() >= deadline) assert.fail(message);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+};
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
+const within = (promise, timeout = 250) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error("operation did not complete in time")), timeout)),
+]);
+
 test("new OpenCode session resumes a stage and updates its session title", async () => {
   const fixture = createFixture();
   try {
@@ -29,6 +48,7 @@ test("new OpenCode session resumes a stage and updates its session title", async
     assert.equal(result.data.ordinal, "02/01");
 
     await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-resume" });
+    await waitFor(() => host.title === "Integration stage\n999900 02/01", "session title was not refreshed");
     assert.equal(host.title, "Integration stage\n999900 02/01");
 
     const snapshot = readStagesSnapshot({ projectRoot: root, sessionId: "oc-resume" });
@@ -36,6 +56,123 @@ test("new OpenCode session resumes a stage and updates its session title", async
     assert.equal(snapshot.data.currentStage, "02");
     assert.match(renderStagesPanel(snapshot), /\[•\] 02\. Integration stage/);
   } finally {
+    fixture.cleanup();
+  }
+});
+
+test("title refresh never delays work-context tool completion", async () => {
+  const fixture = createFixture();
+  let releaseGet;
+  try {
+    fixture.context.createWorkspace("Non-blocking title", { workspace: "999920", sessionId: "internal", opencodeSessionId: "oc-title-blocked" });
+    const getStarted = deferred();
+    const getReleased = deferred();
+    releaseGet = getReleased.resolve;
+    const updates = [];
+    const hooks = await serverPlugin({
+      directory: fixture.root,
+      worktree: fixture.root,
+      client: { session: {
+        get: async () => { getStarted.resolve(); await getReleased.promise; return { data: { id: "oc-title-blocked", title: "" } }; },
+        update: async ({ body }) => { updates.push(body.title); },
+      } },
+    });
+
+    let completed = false;
+    await within(hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-title-blocked" }).then(() => { completed = true; }));
+    assert.equal(completed, true);
+    await getStarted.promise;
+    assert.deepEqual(updates, []);
+
+    releaseGet();
+    await waitFor(() => updates.length === 1, "deferred session title was not refreshed");
+    assert.equal(updates[0], "Planning\n999920 01/01");
+  } finally {
+    releaseGet?.();
+    fixture.cleanup();
+  }
+});
+
+test("title-neutral work-context tools do not call the session API", async () => {
+  const fixture = createFixture();
+  try {
+    let calls = 0;
+    const hooks = await serverPlugin({
+      directory: fixture.root,
+      worktree: fixture.root,
+      client: { session: {
+        get: async () => { calls += 1; return { data: { title: "" } }; },
+        update: async () => { calls += 1; },
+      } },
+    });
+
+    for (const tool of [
+      "work_context_list_workspaces",
+      "work_context_read_dependency_context",
+      "work_context_update_stage_execution",
+      "work_context_acknowledge_commit",
+      "work_context_complete_current",
+    ]) {
+      await hooks["tool.execute.after"]({ tool, sessionID: "oc-neutral" });
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 0);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("title refresh coalesces follow-up state and stops updating after disposal", async () => {
+  const fixture = createFixture();
+  let releaseFirst;
+  try {
+    const { context, root } = fixture;
+    context.createWorkspace("Coalesced title", { workspace: "999921", sessionId: "internal", opencodeSessionId: "oc-title-coalesced" });
+    const firstGet = deferred();
+    const firstReleased = deferred();
+    releaseFirst = firstReleased.resolve;
+    let gets = 0;
+    const updates = [];
+    const hooks = await serverPlugin({
+      directory: root,
+      worktree: root,
+      client: { session: {
+        get: async () => {
+          gets += 1;
+          if (gets === 1) { firstGet.resolve(); await firstReleased.promise; }
+          return { data: { id: "oc-title-coalesced", title: updates.at(-1) || "" } };
+        },
+        update: async ({ body }) => { updates.push(body.title); },
+      } },
+    });
+
+    await hooks["tool.execute.after"]({ tool: "work_context_rename_stage", sessionID: "oc-title-coalesced" });
+    await firstGet.promise;
+    context.renameStage("999921", "01", "Latest title");
+    await hooks["tool.execute.after"]({ tool: "work_context_rename_stage", sessionID: "oc-title-coalesced" });
+    releaseFirst();
+    await waitFor(() => updates.at(-1) === "Latest title\n999921 01/01", "coalesced refresh did not publish latest title");
+    assert.equal(gets, 2);
+
+    const blockedGet = deferred();
+    const blockedRelease = deferred();
+    const disposedUpdates = [];
+    const disposable = await serverPlugin({
+      directory: root,
+      worktree: root,
+      client: { session: {
+        get: async () => { blockedGet.resolve(); await blockedRelease.promise; return { data: { id: "oc-title-coalesced", title: "" } }; },
+        update: async ({ body }) => { disposedUpdates.push(body.title); },
+      } },
+    });
+    await disposable["tool.execute.after"]({ tool: "work_context_rename_stage", sessionID: "oc-title-coalesced" });
+    await blockedGet.promise;
+    await disposable.dispose();
+    blockedRelease.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(disposedUpdates, []);
+  } finally {
+    releaseFirst?.();
     fixture.cleanup();
   }
 });
@@ -468,10 +605,12 @@ test("finishing a stage refreshes the OpenCode title with its terminal state", a
     const host = createSessionHost(root, "oc-finish");
     const hooks = await serverPlugin(host);
     await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-finish" });
+    await waitFor(() => host.title === "Finished stage\n999903 02/01", "active session title was not refreshed");
     assert.equal(host.title, "Finished stage\n999903 02/01");
 
     context.finish("999903", "02", session.data.session_id, { knowledgeReview: "none" });
     await hooks["tool.execute.after"]({ tool: "work_context_finish_stage", sessionID: "oc-finish" });
+    await waitFor(() => host.title === "Finished stage\n999903 02/01 (closed)", "finished session title was not refreshed");
     assert.equal(host.title, "Finished stage\n999903 02/01 (closed)");
   } finally {
     fixture.cleanup();
@@ -568,6 +707,7 @@ test("title refresh uses the active continuation of an immutable affinity", asyn
     const hooks = await serverPlugin(host);
 
     await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-title" });
+    await waitFor(() => host.title === "Planning\n999918 01/02", "continuation title was not refreshed");
     assert.equal(host.title, "Planning\n999918 01/02");
   } finally { fixture.cleanup(); }
 });
@@ -628,6 +768,7 @@ test("stage add from an unassociated session stays planned until explicit resume
     assert.equal(resumed.data.resume.next_action, "start_work");
     assert.equal(context.sessionByOpenCodeId("oc-unassociated", "999906", "02").state, "active");
     await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-unassociated" });
+    await waitFor(() => host.title === "Entered explicit stage\n999906 02/01", "resumed session title was not refreshed");
     assert.equal(host.title, "Entered explicit stage\n999906 02/01");
     assert.equal(readStagesSnapshot({ projectRoot: fixture.root, sessionId: "oc-unassociated" }).data.currentStage, "02");
   } finally {
@@ -734,6 +875,7 @@ test("stage tracker link is preferred over workspace tracker link in the session
     const host = createSessionHost(root, "oc-resume");
     const hooks = await serverPlugin(host);
     await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-resume" });
+    await waitFor(() => host.title === "Tracked stage\nGL#11 | 999901 02/01", "tracked session title was not refreshed");
     assert.equal(host.title, "Tracked stage\nGL#11 | 999901 02/01");
   } finally {
     fixture.cleanup();
@@ -774,6 +916,7 @@ test("session title lists stage tracker links when dependency mode is enabled", 
     const host = createSessionHost(root, "oc-resume");
     const hooks = await serverPlugin(host);
     await hooks["tool.execute.after"]({ tool: "work_context_start_session", sessionID: "oc-resume" });
+    await waitFor(() => host.title === "Current stage\nGL#12 | 999900 02/01\nTasks: GL#11", "dependency title was not refreshed");
     assert.equal(host.title, "Current stage\nGL#12 | 999900 02/01\nTasks: GL#11");
   } finally {
     fixture.cleanup();

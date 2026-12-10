@@ -1,24 +1,23 @@
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort } from "node:worker_threads";
 import tools, { createToolDefinitions } from "./tool-definitions.js";
 
-const context = {
-  ...workerData.context,
-  metadata: () => {},
-};
+parentPort.on("message", async ({ id, tool, args, context: workerContext, options }) => {
+  try {
+    const context = { ...workerContext, metadata: () => {} };
+    const definitions = options ? createToolDefinitions(options) : tools;
+    const definition = definitions[tool];
+    if (!definition) throw new Error(`Unknown work-context tool: ${tool}`);
+    const result = await definition.execute(args, context);
+    const payload = JSON.parse(JSON.stringify({ id, result }));
+    parentPort.postMessage(payload);
+  } catch (error) {
+    parentPort.postMessage({
+      id,
+      error: {
+        message: error instanceof Error ? error.message : String(error),
+      },
+    });
+  }
+});
 
-try {
-  const definitions = workerData.options ? createToolDefinitions(workerData.options) : tools;
-  const definition = definitions[workerData.tool];
-  if (!definition) throw new Error(`Unknown work-context tool: ${workerData.tool}`);
-  const result = await definition.execute(workerData.args, context);
-  const payload = JSON.parse(JSON.stringify({ result }));
-  parentPort.postMessage(payload);
-} catch (error) {
-  parentPort.postMessage({
-    error: {
-      message: error instanceof Error ? error.message : String(error),
-    },
-  });
-} finally {
-  parentPort.close();
-}
+parentPort.postMessage({ ready: true });

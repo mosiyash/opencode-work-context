@@ -18,7 +18,8 @@ Work-context session titles put the stage title first so OpenCode's session
 picker remains easy to scan. The second line carries the workspace and stage
 IDs, session ordinal, optional issue reference, and inactive state. In the
 optional sidebar, the workspace title is shown separately above the stages
-panel.
+panel. Title refresh is best effort and runs after work-context tool completion,
+so a title change may appear shortly after the tool result without delaying it.
 
 ## How It Works
 

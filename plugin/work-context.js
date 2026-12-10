@@ -4,16 +4,39 @@ import { contextFor, runtimeSelfReport, titleFor } from "../src/opencode-adapter
 import { readTuiState } from "./tui-state.js";
 import { appendDependencyNotices, appendIntegrationNotices, canAppendIntegrationNotices, consumeDependencyNotices, consumeIntegrationNotices } from "../src/integration-notices.js";
 import { withLock } from "../src/storage.js";
-import { disposeToolWorkers } from "../src/tool-worker-execution.js";
+import { warmToolWorkers } from "../src/tool-worker-execution.js";
+
+const TITLE_REFRESH_TOOLS = new Set([
+  "work_context_create_workspace",
+  "work_context_start_session",
+  "work_context_add_stage",
+  "work_context_rename_stage",
+  "work_context_archive_stage",
+  "work_context_reopen_stage",
+  "work_context_restore_stage",
+  "work_context_link_issue",
+  "work_context_unlink_issue",
+  "work_context_close_session",
+  "work_context_force_close_session",
+  "work_context_handoff_stage",
+  "work_context_abandon_stage",
+  "work_context_finish_stage",
+  "work_context_workspace_finish",
+]);
 
 export default async ({ client, directory, worktree }) => {
   const projectRoot = worktree === "/" ? directory : (worktree || directory);
+  const toolWorkerLease = await warmToolWorkers({ directory, worktree });
+  const titleRefresher = createSessionTitleRefresher(client, projectRoot, directory);
   return {
     tool: createToolDefinitions({ runtimeEvidence: runtimeSelfReport(projectRoot) }),
-    dispose: () => disposeToolWorkers({ directory, worktree }),
+    dispose: async () => {
+      titleRefresher.dispose();
+      await toolWorkerLease.dispose();
+    },
     "tool.execute.after": async ({ tool, sessionID }) => {
-      if (!tool?.startsWith("work_context_") || tool === "work_context_doctor_delivery" || !sessionID) return;
-      await updateSessionTitle(client, worktree || directory, directory, sessionID);
+      if (!TITLE_REFRESH_TOOLS.has(tool) || !sessionID) return;
+      titleRefresher.request(sessionID);
     },
     "experimental.chat.system.transform": async ({ sessionID, model }, output) => {
       try {
@@ -42,22 +65,57 @@ export default async ({ client, directory, worktree }) => {
         // Local notice delivery is best effort and must not interrupt a model request.
       }
     },
-    event: async ({ event }) => {
-      if (event.type !== "session.updated") return;
-      const info = event.properties?.info;
-      const sessionId = info?.id || event.properties?.sessionID;
-      const eventDirectory = info?.directory || directory;
-      try {
-        await updateSessionTitle(client, worktree || eventDirectory, eventDirectory, sessionId);
-      } catch {
-        // A malformed or unavailable work-context must not break the server hook.
-      }
-    },
   };
 };
 
-async function updateSessionTitle(client, projectRoot, directory, sessionId) {
+function createSessionTitleRefresher(client, projectRoot, directory) {
+  const refreshes = new Map();
+  let disposed = false;
+  const schedule = (sessionId, state) => {
+    if (disposed || state.running || state.scheduled) return;
+    state.scheduled = setImmediate(() => {
+      state.scheduled = null;
+      if (!disposed && refreshes.get(sessionId) === state) start(sessionId, state);
+    });
+  };
+  const start = (sessionId, state) => {
+    state.running = (async () => {
+      while (!disposed && state.completed < state.requested) {
+        const requested = state.requested;
+        await updateSessionTitle(client, projectRoot, state.directory, sessionId, () => !disposed && refreshes.get(sessionId) === state);
+        state.completed = requested;
+      }
+    })().catch(() => {
+      // Session title refresh is best effort and must not delay tool completion.
+    }).finally(() => {
+      state.running = null;
+      if (disposed || refreshes.get(sessionId) !== state) return;
+      if (state.completed < state.requested) schedule(sessionId, state);
+      else refreshes.delete(sessionId);
+    });
+  };
+  return {
+    request(sessionId, eventDirectory = directory) {
+      if (disposed || !sessionId) return;
+      const state = refreshes.get(sessionId) || { requested: 0, completed: 0, running: null, scheduled: null, directory: eventDirectory };
+      state.requested += 1;
+      state.directory = eventDirectory;
+      refreshes.set(sessionId, state);
+      schedule(sessionId, state);
+    },
+    dispose() {
+      disposed = true;
+      for (const state of refreshes.values()) {
+        if (state.scheduled) clearImmediate(state.scheduled);
+      }
+      refreshes.clear();
+    },
+  };
+}
+
+async function updateSessionTitle(client, projectRoot, directory, sessionId, isActive = () => true) {
   try {
+    if (!isActive()) return;
     const context = contextFor(projectRoot, sessionId);
     const affinity = context.sessionAffinityByOpenCodeId(sessionId);
     const session = affinity
@@ -67,6 +125,7 @@ async function updateSessionTitle(client, projectRoot, directory, sessionId) {
     const title = titleFor(context, session.workspace, session.stage, sessionId, session, readTuiState(projectRoot).sidebar_dependencies === true);
     if (!title) return;
     const current = await client.session.get({ path: { id: sessionId }, query: { directory } });
+    if (!isActive()) return;
     const currentSession = current.data ?? current;
     if (currentSession.title !== title) await client.session.update({ path: { id: sessionId }, query: { directory }, body: { title } });
   } catch {

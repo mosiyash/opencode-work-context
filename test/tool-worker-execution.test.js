@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import tools, { createToolDefinitions } from "../src/tool-definitions.js";
-import { disposeToolWorkers } from "../src/tool-worker-execution.js";
+import { disposeToolWorkers, warmToolWorkers } from "../src/tool-worker-execution.js";
 import { createFixture } from "./helpers/integration.js";
 
 const executionContext = (root, sessionID, metadata = async () => {}, abort) => ({
@@ -35,6 +35,34 @@ test("server tool factory offloads every work-context descriptor", () => {
   assert.deepEqual(Object.keys(definitions), Object.keys(tools));
   for (const name of Object.keys(tools)) {
     assert.notEqual(definitions[name].execute, tools[name].execute, `${name} must use the worker execution boundary`);
+  }
+});
+
+test("a prewarmed project worker serves consecutive tools before disposal", async () => {
+  const fixture = createFixture();
+  try {
+    fixture.context.createWorkspace("Persistent worker", { workspace: "999991", startSession: false });
+    const context = executionContext(fixture.root, "persistent-session");
+    const firstLease = await warmToolWorkers(context);
+    const secondLease = await warmToolWorkers(context);
+    const definitions = createToolDefinitions({ runtimeEvidence: { package_name: "test", package_version: "0.0.0" } });
+
+    const first = JSON.parse((await definitions.work_context_list_workspaces.execute({}, context)).output);
+    const second = JSON.parse((await definitions.work_context_workspace_list.execute({ workspace: "999991" }, context)).output);
+    const doctor = JSON.parse((await definitions.work_context_doctor_delivery.execute({}, context)).output);
+
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    assert.equal(doctor.ok, true);
+    await firstLease.dispose();
+    const whileShared = JSON.parse((await definitions.work_context_list_workspaces.execute({}, context)).output);
+    assert.equal(whileShared.ok, true);
+    await secondLease.dispose();
+    const afterDispose = JSON.parse((await createToolDefinitions().work_context_list_workspaces.execute({}, context)).output);
+    assert.equal(afterDispose.ok, true);
+  } finally {
+    await disposeToolWorkers(executionContext(fixture.root, "persistent-cleanup"));
+    fixture.cleanup();
   }
 });
 

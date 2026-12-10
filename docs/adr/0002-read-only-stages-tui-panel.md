@@ -10,8 +10,8 @@ Work-context has a filesystem-backed canonical model. Workspace and stage
 metadata are Markdown files, session state is an append-only JSONL event stream,
 and the generated `INDEX.md` and `SESSIONS.md` files are projections. The
 existing OpenCode plugin is a server plugin: it registers the structured
-`work_context_*` tools and updates the OpenCode session title on
-`session.updated`.
+`work_context_*` tools and refreshes the OpenCode session title after
+title-affecting work-context operations.
 
 The stages panel must expose progress in the TUI without introducing a second
 source of truth or allowing accidental lifecycle mutations. OpenCode versions

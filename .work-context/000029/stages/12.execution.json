@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 17,
+  "revision": 20,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T05:25:06.754Z",
+  "updated_at": "2026-12-10T06:54:49.161Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -35,7 +35,12 @@
         "text": "Run representative work_context_* read-only operations interactively, verify completion without UI blocking, and correct the invalid same-session multi-client conclusion."
       }
     ],
-    "remaining": [],
+    "remaining": [
+      {
+        "id": "c8610a1b-d3aa-404f-b365-9af9cecb48b0",
+        "text": "Reproduce and eliminate the active-client TUI freeze after work_context_acknowledge_commit, tracing the tool completion and result-delivery boundary without relying on same-session multi-pane behavior."
+      }
+    ],
     "decisions": [
       {
         "id": "177d352f-96d5-49ac-8740-86b5a4b2555e",
@@ -56,6 +61,22 @@
       {
         "id": "aa14a949-7f01-4017-8eb0-85cda02d27e7",
         "text": "Same-session OpenCode panes are not expected to mirror output: the latest active client owns delivery. Therefore attaching with --continue during an in-flight turn invalidates the earlier multi-client stale-subscription inference; no upstream event-delivery defect is established by that smoke check."
+      },
+      {
+        "id": "3c79469e-f7f3-4c66-81e6-8de2050a76ae",
+        "text": "Keep session-title refresh outside the awaited tool-result boundary: tool.execute.after schedules a coalesced best-effort refresh and returns immediately, while disposal invalidates detached refreshes."
+      },
+      {
+        "id": "664a4a60-c35d-406a-b9a5-fc473184c707",
+        "text": "Prewarm and reuse one worker per project instead of spawning and importing the domain core for every tool call; overlapping plugin instances hold leases so one instance cannot terminate another instance's worker."
+      },
+      {
+        "id": "38af7217-3cea-4c83-85de-e9545a3e6da3",
+        "text": "Remove the generic server session.updated title hook and refresh titles only after operations that can change title inputs, starting the refresh in the next event-loop turn."
+      },
+      {
+        "id": "12b7bf26-5676-4e55-9420-0a9587426fa7",
+        "text": "Treat the remaining brief post-result character-rendering pause as an OpenCode 1.19.5 generic custom-tool lifecycle limitation, not as work-context execution blocking, because a five-second no-op custom tool reproduced it without work-context execution or TUI hooks."
       }
     ],
     "blockers": [],
@@ -167,6 +188,58 @@
       {
         "id": "6edce89d-5048-4b2e-9c47-17a9abbbfa0a",
         "text": "During work_context_acknowledge_commit, the user observed delayed character rendering: keystrokes were retained and later displayed, with no permanent freeze or reconnect required. This is residual interactive latency around Git-backed validation, not a fully eliminated responsiveness cost."
+      },
+      {
+        "id": "67a745e7-00f0-4947-901c-5320a426525a",
+        "text": "Confirmed active-client failure: work_context_acknowledge_commit completed on the backend, but the same TUI remained on the in-flight tool indicator, accepted no typed characters, and did not render subsequent backend progress until recovery."
+      },
+      {
+        "id": "d24d84c3-17e8-46ee-8c58-68424cdbb87e",
+        "text": "OpenCode 1.19.5 source confirms custom-tool execution awaits tool.execute.after before returning the tool result; the prior hook awaited client.session.get/update and therefore directly extended the TUI running state."
+      },
+      {
+        "id": "aea6f09c-1b61-4940-86ce-bd85f919f57b",
+        "text": "Added bounded regression coverage proving a blocked session-title API call cannot delay tool.execute.after completion, follow-up refreshes preserve the latest title, and disposal prevents late title writes."
+      },
+      {
+        "id": "3f11fb43-ea9b-4d6f-8636-e17f552235d2",
+        "text": "Focused plugin and worker suites pass: 39 tests, 0 failures."
+      },
+      {
+        "id": "454960a0-cdfe-4ab4-87f5-4fb0b860f447",
+        "text": "Full npm test suite passes after the title-refresh fix: 453 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "78c972f2-66bd-4e0d-a785-e4ea47240638",
+        "text": "Repository language check, npm pack --dry-run, and git diff --check pass; independent deep review reports no remaining actionable findings."
+      },
+      {
+        "id": "f57adfd2-8da4-400a-8e5f-b7c5dfbb5e66",
+        "text": "After restarting OpenCode with the updated plugin, four concurrent read-only work_context operations completed in the active client: read-effective-commit-mode, read-dependency-context, show-capability-profiles, and scoped help."
+      },
+      {
+        "id": "483c3598-7e0b-4abe-b647-61cc683f97aa",
+        "text": "After restart, read_dependency_context still produced a brief immediate typing gap even after title-neutral tools stopped calling session APIs, localizing additional latency to per-call worker startup or the generic custom-tool boundary."
+      },
+      {
+        "id": "f1c4ecc4-8b02-4986-9791-396bd6698d97",
+        "text": "A prewarmed persistent-worker regression covers consecutive list, workspace, and doctor calls, overlapping plugin leases, final disposal, and recreation after disposal."
+      },
+      {
+        "id": "193f7461-d18d-4ef9-96f8-a682be6009fe",
+        "text": "Focused server-plugin, persistent-worker, and TUI suites pass: 153 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "b39cc5db-aad4-4d5b-9023-114bdca741b4",
+        "text": "Final full npm test suite passes with the persistent-worker implementation: 455 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "6aa61163-724a-4325-a461-b515c05ba5fd",
+        "text": "Final repository language check and npm pack --dry-run pass; independent deep review reports no remaining actionable worker ownership, lifecycle, readiness, or scheduler-race findings."
+      },
+      {
+        "id": "e5f24d9d-8973-41c6-8550-da78c9c741fd",
+        "text": "A temporary five-second input_probe custom tool reproduced small character-rendering gaps after its result while using only setTimeout and no worker, filesystem, session API, work-context prefix, or work-context TUI completion handling; the probe was removed after diagnosis."
       }
     ]
   }
