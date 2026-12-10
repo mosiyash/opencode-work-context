@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 4,
+  "revision": 5,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:26:31.088Z",
+  "updated_at": "2026-12-10T04:29:20.242Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -45,6 +45,10 @@
       {
         "id": "b5efa58c-5900-4dd3-9b3a-2844a70441df",
         "text": "Use one asynchronous worker execution boundary around tool descriptors rather than rewriting the synchronous domain core; this isolates existing filesystem and Git work from OpenCode's event loop while preserving transaction and lock semantics."
+      },
+      {
+        "id": "6d823cc8-0701-4a44-a0d7-accc9daa7280",
+        "text": "Documented the worker boundary as proposed ADR-0016 because it is an architectural integration change; it is not recorded as an accepted decision."
       }
     ],
     "blockers": [],
@@ -64,6 +68,26 @@
       {
         "id": "a094c01f-a0f3-4477-b6a4-f4d1aae10fd0",
         "text": "No direct busy wait exists in the two representative tool paths; the UI freeze is explained by synchronous filesystem and spawnSync work on the plugin event loop."
+      },
+      {
+        "id": "e09658e5-b398-4594-b38a-05c583dcda27",
+        "text": "Implemented worker-thread execution for every server-plugin work_context_* descriptor; metadata callbacks are replayed on the plugin thread and worker failures do not fall back to blocking inline execution."
+      },
+      {
+        "id": "c6e3393e-1e9e-411f-99ee-9797c35e7653",
+        "text": "Preserved the synchronous domain core, filesystem locks, transaction journal, Git guards, structured result format, and stable error boundary."
+      },
+      {
+        "id": "9a4970f3-9a19-4968-b760-831ae2e6d9b2",
+        "text": "Focused Node integration and delivery-doctor suites pass: 40 tests."
+      },
+      {
+        "id": "62874a0f-7415-46b6-8c94-c782b163f530",
+        "text": "The same focused suites pass under Bun 1.4.0: 40 tests."
+      },
+      {
+        "id": "cad7de95-07b9-40c8-8740-9adf3a05e0a1",
+        "text": "git diff --check passes for the implementation patch."
       }
     ]
   }

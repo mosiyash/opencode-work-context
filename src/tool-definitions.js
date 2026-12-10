@@ -4,6 +4,7 @@ import { contextFor, runtimeSelfReport, titleFor } from "../src/opencode-adapter
 import { WorkContext } from "../src/core.js";
 import { fail, ERROR_CODES } from "../src/errors.js";
 import { normalizeStageId, normalizeWorkspaceId } from "../src/identifiers.js";
+import { offloadToolDefinitions } from "./tool-worker-execution.js";
 
 // OpenCode tool definitions are plain descriptors with Zod schemas.
 const tool = Object.assign((definition) => definition, { schema: z });
@@ -193,7 +194,18 @@ export const work_context_close_research = tool({ description: "Consume a prepar
 const defaultTools = { work_context_list_workspaces, work_context_workspace_list, work_context_rename_workspace, work_context_set_workspace_mode, work_context_set_workspace_commit_mode, work_context_read_effective_commit_mode, work_context_create_candidate, work_context_capture_candidate, work_context_preview_candidate, work_context_show_candidate, work_context_list_candidates, work_context_ready_candidate, work_context_confirm_candidate_coverage, work_context_commit_candidate, work_context_inspect_commit_all, work_context_commit_all, work_context_discard_candidate, work_context_read_delivery, work_context_explain_delivery, work_context_doctor_delivery, work_context_mark_delivery, work_context_workspace_finish, work_context_reopen_workspace, work_context_create_workspace, work_context_start_session, work_context_acknowledge_commit, work_context_add_stage, work_context_delegate_stage, work_context_add_stage_dependency, work_context_remove_stage_dependency, work_context_publish_dependency_handoff, work_context_read_dependency_context, work_context_set_stage_profiles, work_context_set_stage_commit_mode, work_context_refresh_stage_profiles, work_context_show_capability_profiles, work_context_configure_capability_profiles, work_context_reset_capability_profiles, work_context_rename_stage, work_context_update_stage, work_context_update_stage_prompt, work_context_update_stage_result, work_context_read_stage_execution, work_context_replace_stage_execution, work_context_update_stage_execution, work_context_complete_current, work_context_archive_stage, work_context_reopen_stage, work_context_restore_stage, work_context_link_issue, work_context_unlink_issue, work_context_rename_session, work_context_close_session, work_context_force_close_session, work_context_handoff_stage, work_context_abandon_stage, work_context_finish_stage, work_context_help, work_context_list_knowledge, work_context_add_knowledge, work_context_update_knowledge, work_context_supersede_knowledge, work_context_prepare_research, work_context_close_research };
 
 export function createToolDefinitions(options = {}) {
-  return { ...defaultTools, work_context_doctor_delivery: createDoctorDeliveryTool(options) };
+  const definitions = { ...defaultTools, work_context_doctor_delivery: createDoctorDeliveryTool(options) };
+  return offloadToolDefinitions(definitions, {
+    workerOptions: (name, context) => {
+      if (name !== "work_context_doctor_delivery") return undefined;
+      const projectRoot = context.worktree === "/" ? context.directory : (context.worktree || context.directory);
+      return {
+        runtimeEvidence: typeof options.runtimeEvidence === "function"
+          ? options.runtimeEvidence(projectRoot)
+          : (options.runtimeEvidence || runtimeSelfReport(projectRoot)),
+      };
+    },
+  });
 }
 
 export default defaultTools;
