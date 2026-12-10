@@ -91,3 +91,13 @@ In startup workspaces with effective per_item mode, publication evidence is boun
 - Invalidation Triggers: ["the user selects a one-commit prepare/finalize protocol","completeCurrentExecution stops owning completion durability","candidate Git primitives, recovery marker, or lock ordering change materially"]
 
 Mandatory startup per_item completion uses two commits. The existing work publication commit remains evidence for Current at revision N. completeCurrentExecution writes revision N+1 and publishes a second isolated-index metadata-only commit containing only the stage execution ledger. The completion commit trailers identify workspace/stage, item, resulting revision, and work publication commit. Active Git operations and unresolved indexes are rejected; an ordinary-index guard narrows the final safety/ref-CAS race. A durable recovery marker reconciles process termination after ref publication, and rollback or preserve compensation runs while the storage write lock remains held. Manual mode, standard workspaces, and Planning remain ledger-only and do not acquire the candidate Git lock. Focused regression tests cover direct, exact-candidate, integration, final-item, unrelated index/worktree preservation, ref races, post-publication failures, unsafe Git state, crash recovery, and ledger-only lock compatibility.
+
+## KC-0009: Scale baseline and canonical stage ceiling
+
+- Kind: fact
+- Status: active
+- Created: 2026-12-10T08:18:17.326Z
+- Updated: 2026-12-10T08:18:17.326Z
+- Sources: ["scripts/benchmark-scale.js","scripts/scale-fixtures.js","test/scale-fixtures.test.js","docs/scale-audit.md","src/core.js","src/storage.js","src/identifiers.js","src/work-context-snapshot.js","src/stages-snapshot.js"]
+
+Deterministic scale fixtures now cover many small standard workspaces and a TSN-shaped startup workspace with mixed statuses, 40 bounded execution ledgers, generation-aware handoffs, dependency depth four, and fan-in four. A Linux Node.js 26.3.0 baseline measured the many-small workspace snapshot at about 9.3 ms for 10 workspaces, 382.3 ms for 100, 9.26 s for 500, and 74.68 s for 1000, while bounded dependency rendering remained below 0.5 ms median at 1000 stages. The growth is consistent with repeated complete-tree safety scans inside per-workspace stage loads. Canonical stage persistence is explicitly limited to two-digit IDs and 99 stages across storage, sessions, dependencies, handoffs, candidates, research, and publication records; changing that ceiling is an architectural compatibility and migration decision, not a local renderer fix.

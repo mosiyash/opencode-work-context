@@ -1,0 +1,107 @@
+{
+  "schema": 3,
+  "workspace": "000029",
+  "stage": "13",
+  "revision": 2,
+  "created_at": "2026-12-10T07:55:52.892Z",
+  "updated_at": "2026-12-10T08:18:17.346Z",
+  "updated_by": "OpenCode",
+  "items": {
+    "scope": [
+      {
+        "id": "15cb6656-15b6-450e-8dce-c51e0cee2729",
+        "text": "Optimize stage and execution-ledger scaling for both standard many-small-workspace and startup long-lived-workspace models while preserving stable structured operations, readable English Git projections, full history, and dependency traceability."
+      },
+      {
+        "id": "f1ff0238-66b0-4642-b3ce-f25f5ef89581",
+        "text": "Cover deterministic synthetic workloads at 10, 100, 500, and 1000 stages with mixed statuses and a small active frontier; use TSN only as a read-only reference, never as a test dependency."
+      },
+      {
+        "id": "05f64a5e-eca4-45ac-9790-5898ff98f5d7",
+        "text": "Keep implementation changes compatible and minimal; propose an ADR before any physical reshaping, migration, authoritative storage change, or mode-specific persistence contract."
+      }
+    ],
+    "completed": [],
+    "remaining": [
+      {
+        "id": "a6d8d34d-4060-46b3-9b24-b2f5d268f014",
+        "text": "Build reproducible scale fixtures and benchmark/audit the current hot paths",
+        "details": "Measure snapshot, workspace-list, TUI refresh, dependency traversal, and execution-result costs for both workload models; verify numeric ordering and range rendering beyond two-digit stage IDs; identify concrete repeated reads, oversized responses, duplicated representations, unbounded history, status divergence, and manual joins."
+      },
+      {
+        "id": "47b0e7b2-89bc-45ad-a057-d11633478ab6",
+        "text": "Define the smallest compatible optimization boundary from benchmark evidence",
+        "details": "Prioritize compact mutation results, summary-index reads, lazy detail loading, incremental invalidation, bounded hot execution state, active-frontier/readiness summaries, and mode-aware defaults; explicitly separate compatible changes from ADR-requiring contracts."
+      },
+      {
+        "id": "67cad9e2-d939-40c6-8006-f5f083d4d593",
+        "text": "Implement the evidence-backed compatible scaling improvements",
+        "details": "Preserve stable stage IDs, startup history, structured operations, readable projections, dependency traceability, and both workspace models."
+      },
+      {
+        "id": "1adad935-ae7a-41e5-820c-98e8d3f5fe72",
+        "text": "Add regression and performance coverage with explicit thresholds",
+        "details": "Exercise both workload models, mixed status distributions, three-digit and larger IDs, dependency shapes, and bounded response/read behavior."
+      },
+      {
+        "id": "fe60e941-a312-4e65-b8aa-4b3ae5937eb2",
+        "text": "Document scaling behavior, residual limits, and any proposed architectural follow-up",
+        "details": "Update authoritative contracts and user-facing documentation where behavior changes; propose but do not silently adopt any required ADR."
+      },
+      {
+        "id": "711a5d7e-9ef6-472b-818f-89b2264cb21d",
+        "text": "Run the required full verification and review the completed change boundary",
+        "details": "Run relevant test suites, language checks, packaging checks where applicable, and independent review for correctness, compatibility, and regressions."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "77afa48d-20c3-4930-b28f-4fb46bf78a58",
+        "text": "Treat the saved full stage scope as intentional and coherent; execute it through ordered per-item boundaries rather than narrowing or splitting startup products by milestone."
+      },
+      {
+        "id": "c9d29d3c-89c8-4d1e-a2e1-01786c3d1acb",
+        "text": "Implement only compatible optimizations in this stage unless an architectural contract is first surfaced as an explicit ADR proposal."
+      },
+      {
+        "id": "a381ff6e-35c6-48ac-bd9d-0f35f49de70e",
+        "text": "Treat expansion beyond the canonical 99-stage ceiling as an architectural compatibility and migration decision requiring an ADR proposal before implementation."
+      },
+      {
+        "id": "2de062c9-87ab-4218-a32f-dcfb2828a557",
+        "text": "Use many-small snapshot growth as the primary optimization signal: measured warm median increased from about 9.3 ms at 10 workspaces to 74.68 s at 1000, while bounded dependency rendering stayed below 0.5 ms at 1000 stages."
+      }
+    ],
+    "blockers": [],
+    "verification": [
+      {
+        "id": "38774eb3-c3fa-44ed-bed9-b838df62fd85",
+        "text": "Scale fixture tests passed: 5 passed, 0 failed."
+      },
+      {
+        "id": "ece56dba-1171-4b5f-a9a6-8e58eab8d8b9",
+        "text": "Focused stages TUI, execution, dependency handoff, and scale suites passed: 144 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "2ebbbc20-42ee-4339-b9c9-179d0729d9cb",
+        "text": "Full npm test passed: 464 passed, 2 skipped, 0 failed."
+      },
+      {
+        "id": "c254d70c-938c-4f8e-8fdc-fb0d429a5551",
+        "text": "Repository language check passed for 462 files."
+      },
+      {
+        "id": "78c8923c-ebe5-4eb9-93b7-c205a1137066",
+        "text": "Package dry run passed and includes the benchmark script and fixture helper."
+      },
+      {
+        "id": "ebdeea02-18be-43dc-ba91-173554e843a0",
+        "text": "Full scale benchmark completed for 10, 100, 500, and 1000; canonical 99-stage startup reference also completed."
+      },
+      {
+        "id": "f9d8b4c2-883a-4084-9fc5-6a91b8e1d0ae",
+        "text": "Independent review blockers were resolved by explicit ledger selection and generation-aware handoff fixtures."
+      }
+    ]
+  }
+}

@@ -29,6 +29,7 @@
     "opencode-work-context": "bin/opencode-work-context.js"
   },
   "scripts": {
+    "benchmark:scale": "node scripts/benchmark-scale.js",
     "check:language": "node scripts/check-repository-language.js",
     "prepublishOnly": "npm run check:language",
     "test": "node --test",
@@ -39,6 +40,8 @@
     "bin",
     "commands",
     "plugin",
+    "scripts/benchmark-scale.js",
+    "scripts/scale-fixtures.js",
     "src",
     "tools",
     "README.md",
