@@ -2,9 +2,9 @@
   "schema": 3,
   "workspace": "000029",
   "stage": "13",
-  "revision": 7,
+  "revision": 8,
   "created_at": "2026-12-10T07:55:52.892Z",
-  "updated_at": "2026-12-10T08:37:34.803Z",
+  "updated_at": "2026-12-10T08:38:44.889Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -31,14 +31,14 @@
         "id": "47b0e7b2-89bc-45ad-a057-d11633478ab6",
         "text": "Define the smallest compatible optimization boundary from benchmark evidence",
         "details": "Prioritize compact mutation results, summary-index reads, lazy detail loading, incremental invalidation, bounded hot execution state, active-frontier/readiness summaries, and mode-aware defaults; explicitly separate compatible changes from ADR-requiring contracts."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "67cad9e2-d939-40c6-8006-f5f083d4d593",
         "text": "Implement the evidence-backed compatible scaling improvements",
         "details": "Preserve stable stage IDs, startup history, structured operations, readable projections, dependency traceability, and both workspace models."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "1adad935-ae7a-41e5-820c-98e8d3f5fe72",
         "text": "Add regression and performance coverage with explicit thresholds",
