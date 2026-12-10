@@ -85,7 +85,7 @@ In startup workspaces with effective per_item mode, publication evidence is boun
 - Sources: ["src/core.js","src/git-candidates.js","src/storage.js","src/errors.js","src/command-help.js","src/tool-definitions.js","docs/adr/0015-durable-per-item-completion-commits.md","test/candidates.test.js","test/git-acknowledgement.test.js","test/candidate-coverage.test.js","test/stage-execution.test.js"]
 - Scope: mandatory startup non-Planning stages with effective per_item mode
 - Technical: Completion uses candidate-git then write lock for mandatory mode, isolated patch capture/commit-tree/ref CAS, a completion-publication recovery marker, in-lock transaction compensation, and path-scoped best-effort ordinary-index synchronization.
-- Freshness: current
+- Freshness: needs_review
 - Observed Revision: 5352768e2191d93d5586357bafca25c4709ef0b7
 - Anchors: [{"path":"docs/adr/0015-durable-per-item-completion-commits.md","digest":"b0ad54e528a30055478eccb9309d5562b65e4945b7d8d0beccb81fdffc23c4ba"},{"path":"src/core.js","digest":"28ca55b20e04626ce2f954f2c6536d4f4f83b52ecd2245af0340e888390a0022"},{"path":"src/git-candidates.js","digest":"771ff6be80188bddb2a33fdc5dd211caa2aeef56868d1baa5b05697fec45fbee"},{"path":"src/storage.js","digest":"0b84a611fa18d8d02e2af05f491d8e0a0d24ad5e1fdcc42db1d32b7d1b519951"}]
 - Invalidation Triggers: ["the user selects a one-commit prepare/finalize protocol","completeCurrentExecution stops owning completion durability","candidate Git primitives, recovery marker, or lock ordering change materially"]
