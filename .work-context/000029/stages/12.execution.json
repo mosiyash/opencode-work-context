@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 8,
+  "revision": 9,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:46:54.682Z",
+  "updated_at": "2026-12-10T04:47:56.715Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -21,13 +21,13 @@
       {
         "id": "3d97b3ab-f2b0-4deb-ba0e-1a6b3c1a4cc1",
         "text": "Replace event-loop-blocking shared execution with asynchronous or bounded execution using the smallest safe architectural change."
-      }
-    ],
-    "remaining": [
+      },
       {
         "id": "7519b1ae-c4de-4b44-9b38-4faec3d4211c",
         "text": "Add regression coverage for event-loop responsiveness, same-project concurrent sessions, and tool result/metadata delivery boundaries."
-      },
+      }
+    ],
+    "remaining": [
       {
         "id": "164bcd53-0ee6-46d2-bdf3-fa566794fa3c",
         "text": "Benchmark representative operations, run a real multi-client OpenCode continuation smoke check, complete required checks, and document residual risks."
