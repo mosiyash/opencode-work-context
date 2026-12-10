@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 13,
+  "revision": 14,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T05:22:25.574Z",
+  "updated_at": "2026-12-10T05:23:02.552Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -156,6 +156,10 @@
       {
         "id": "55b2240e-eeab-4b8a-ace3-a72d2b5fa0cf",
         "text": "The interactive read-only smoke check returned control normally in the sole active client; large workspace and candidate results were truncated only by the host output display limit."
+      },
+      {
+        "id": "b216c086-b235-4fe0-9d5c-cdaa8e9febbb",
+        "text": "During the interactive work_context_update_stage_execution call, the user typed concurrently into the active TUI input field; keystrokes and cursor updates remained responsive while the tool was in flight."
       }
     ]
   }
