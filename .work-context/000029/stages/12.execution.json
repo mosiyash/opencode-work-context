@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 26,
+  "revision": 28,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T07:24:08.881Z",
+  "updated_at": "2026-12-10T07:32:25.279Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -43,7 +43,12 @@
         "text": "Prevent synchronous TUI snapshot and attention refreshes while a work_context_* tool is active, then perform one bounded refresh after completion."
       }
     ],
-    "remaining": [],
+    "remaining": [
+      {
+        "id": "a0be6d57-9d44-45c8-9b1f-149b2166c61d",
+        "text": "Publish the verified responsiveness fixes as a patch release through the GitHub Actions trusted-publishing workflow, verify npm latest, and report exact upgrade commands."
+      }
+    ],
     "decisions": [
       {
         "id": "177d352f-96d5-49ac-8740-86b5a4b2555e",
@@ -84,6 +89,10 @@
       {
         "id": "9507fd7d-c8f3-4794-bb23-5d9210ea50c3",
         "text": "Use one project-wide TUI read barrier while any work_context_* call is active: track individual call and part identities, pause snapshot, polling, filesystem-watch, and attention reads, buffer attention events, then perform one stable bounded refresh after the final call terminates."
+      },
+      {
+        "id": "d53bf1f9-d146-4680-8826-74cb9f31af4c",
+        "text": "Publish the responsiveness and TUI-barrier changes as patch release 0.19.3 through the repository's GitHub Actions OIDC trusted-publishing workflow; do not publish locally or use an npm token."
       }
     ],
     "blockers": [],
@@ -275,6 +284,10 @@
       {
         "id": "dee3260e-2ce5-4246-941a-7687c94ac0ab",
         "text": "After restarting with the TUI read barrier, two interactive update_stage_execution mutations completed while the user typed continuously. The prior long input freeze was eliminated; the user reported the result as satisfactory, with only one short marker gap consistent with the previously isolated generic custom-tool result boundary."
+      },
+      {
+        "id": "8cd9799c-be88-4198-967c-04e7774ced67",
+        "text": "Release 0.19.3 verified end to end: clean-worktree npm ci, 459 Node tests with 2 skipped, 116 Bun TUI tests, language check over 451 files, 118-file npm pack dry run, and clean Git status passed; release commit f89e29baa17be93fac63c13426c88c2be2b2ed06 is origin/main and annotated tag v0.19.3; trusted-publishing run https://github.com/mosiyash/opencode-work-context/actions/runs/48496027635 succeeded; npm directly reports version and latest as 0.19.3."
       }
     ]
   }
