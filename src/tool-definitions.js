@@ -8,23 +8,26 @@ import { offloadToolDefinitions } from "./tool-worker-execution.js";
 
 // OpenCode tool definitions are plain descriptors with Zod schemas.
 const tool = Object.assign((definition) => definition, { schema: z });
+const toolResult = (result) => ({
+  title: "work-context",
+  output: JSON.stringify(result),
+  metadata: result.ok ? { ok: true } : { ok: false, code: result.error.code },
+});
 
 const run = (fn) => async (args, context) => {
   try {
     const projectRoot = context.worktree === "/" ? context.directory : (context.worktree || context.directory);
     const result = await fn(contextFor(projectRoot, context.sessionID), args, context);
-    try { await context.metadata({ title: "work-context", metadata: { result } }); } catch {}
-    return { output: JSON.stringify(result), metadata: result };
+    return toolResult(result);
   } catch (error) {
-    return { output: JSON.stringify({ ok: false, error: { code: error.code || "STORAGE_ERROR", message: error.message, details: error.details || {} } }), metadata: { code: error.code || "STORAGE_ERROR" } };
+    return toolResult({ ok: false, error: { code: error.code || "STORAGE_ERROR", message: error.message, details: error.details || {} } });
   }
 };
-const runProject = (fn, { metadata = true, redactErrors = false } = {}) => async (args, context) => {
+const runProject = (fn, { redactErrors = false } = {}) => async (args, context) => {
   try {
     const projectRoot = context.worktree === "/" ? context.directory : (context.worktree || context.directory);
     const result = await fn(projectRoot, args, context);
-    if (metadata) try { await context.metadata({ title: "work-context", metadata: { result } }); } catch {}
-    return { output: JSON.stringify(result), metadata: result };
+    return toolResult(result);
   } catch (error) {
     const stable = Object.values(ERROR_CODES).includes(error.code) ? error.code : ERROR_CODES.STORAGE_ERROR;
     const result = { ok: false, error: {
@@ -32,7 +35,7 @@ const runProject = (fn, { metadata = true, redactErrors = false } = {}) => async
       message: redactErrors && stable !== ERROR_CODES.DELIVERY_COMMAND_PROTOCOL_MISMATCH ? "Delivery doctor could not complete safely" : error.message,
       details: redactErrors && stable !== ERROR_CODES.DELIVERY_COMMAND_PROTOCOL_MISMATCH ? {} : (error.details || {}),
     } };
-    return { output: JSON.stringify(result), metadata: { code: result.error.code } };
+    return toolResult(result);
   }
 };
 const common = { workspace: tool.schema.string(), stage: tool.schema.string() };
@@ -134,7 +137,7 @@ const createDoctorDeliveryTool = ({ runtimeEvidence = runtimeSelfReport } = {}) 
   args: {},
   execute: runProject((projectRoot) => WorkContext.doctorDelivery(projectRoot, {
     loadedPlugin: typeof runtimeEvidence === "function" ? runtimeEvidence(projectRoot) : runtimeEvidence,
-  }), { metadata: false, redactErrors: true }),
+  }), { redactErrors: true }),
 });
 export const work_context_doctor_delivery = createDoctorDeliveryTool();
 export const work_context_mark_delivery = tool({ description: "Record a confirmed environment delivery checkpoint without executing deployment. Requires DELIVERY_CONFIRMED.", args: { workspace: tool.schema.string(), environment: tool.schema.string(), commit: tool.schema.string(), confirmation: tool.schema.string() }, execute: run((ctx, a) => ctx.markDelivery(a.workspace, a.environment, a.commit, a.confirmation)) });

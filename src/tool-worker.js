@@ -1,10 +1,9 @@
 import { parentPort, workerData } from "node:worker_threads";
 import tools, { createToolDefinitions } from "./tool-definitions.js";
 
-const metadataCalls = [];
 const context = {
   ...workerData.context,
-  metadata: async (payload) => { metadataCalls.push(payload); },
+  metadata: () => {},
 };
 
 try {
@@ -12,7 +11,8 @@ try {
   const definition = definitions[workerData.tool];
   if (!definition) throw new Error(`Unknown work-context tool: ${workerData.tool}`);
   const result = await definition.execute(workerData.args, context);
-  parentPort.postMessage({ result, metadataCalls });
+  const payload = JSON.parse(JSON.stringify({ result }));
+  parentPort.postMessage(payload);
 } catch (error) {
   parentPort.postMessage({
     error: {

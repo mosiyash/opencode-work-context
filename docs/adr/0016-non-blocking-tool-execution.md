@@ -21,14 +21,25 @@ execution path vulnerable when storage size or Git latency increases.
 
 Server-plugin tool descriptors execute in a worker thread. The worker imports the
 same tool definitions and runs the existing synchronous domain operation there.
-Only structured tool arguments, project/session context, runtime evidence, the
-structured result, and metadata callbacks cross the worker boundary.
+Only structured tool arguments, project/session context, runtime evidence, and
+the structured result cross the worker boundary.
 
 The filesystem locks, transaction journal, Git index guards, stable result shape,
-and error codes remain owned by the existing domain implementation. OpenCode API
-metadata callbacks are replayed by the plugin thread after the worker returns.
-Worker startup or transport failure is reported as `STORAGE_ERROR` rather than
-falling back to synchronous execution on the plugin event loop.
+and domain error codes remain owned by the existing domain implementation.
+Tool output carries the complete structured result for the model. Returned tool
+metadata is deliberately bounded to success state and stable error code; the
+complete result is not duplicated into metadata or sent through an additional
+metadata callback. Calls for one project are queued to retain same-process
+serialization; filesystem locks continue to protect against other processes.
+Equivalent project paths use one normalized queue. Calls cancelled before worker
+startup never mutate state. Plugin disposal invalidates queued calls and waits for
+an already running mutation and worker cleanup to reach a safe domain boundary;
+it does not terminate in-flight domain work.
+
+Worker startup failure is reported as `STORAGE_ERROR`. A failure after a worker
+starts is reported as `TOOL_EXECUTION_OUTCOME_UNKNOWN` because a mutation may
+already be durable; callers must inspect state before retrying. Neither case falls
+back to synchronous execution on the plugin event loop.
 
 ## Consequences
 
@@ -37,8 +48,8 @@ falling back to synchronous execution on the plugin event loop.
 - Domain methods remain synchronous and continue to support direct library use.
 - Each tool call pays worker startup and module-loading overhead; this favors UI
   responsiveness over minimum latency for very small operations.
-- Filesystem and Git locks still define cross-worker concurrency. Concurrent
-  conflicting mutations may return the existing lock errors.
+- Same-project calls retain their prior serialization while different projects
+  may execute concurrently.
 - Plugin hooks outside tool execution remain separate optimization boundaries.
 
 ## Alternatives considered

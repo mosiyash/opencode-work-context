@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 6,
+  "revision": 8,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T04:30:08.279Z",
+  "updated_at": "2026-12-10T04:46:54.682Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -26,11 +26,11 @@
     "remaining": [
       {
         "id": "7519b1ae-c4de-4b44-9b38-4faec3d4211c",
-        "text": "Add regression coverage for responsiveness across work_context_* operations and concurrent sessions."
+        "text": "Add regression coverage for event-loop responsiveness, same-project concurrent sessions, and tool result/metadata delivery boundaries."
       },
       {
         "id": "164bcd53-0ee6-46d2-bdf3-fa566794fa3c",
-        "text": "Benchmark representative lightweight and heavyweight operations, run required checks, and document residual risks."
+        "text": "Benchmark representative operations, run a real multi-client OpenCode continuation smoke check, complete required checks, and document residual risks."
       }
     ],
     "decisions": [
@@ -49,6 +49,10 @@
       {
         "id": "6d823cc8-0701-4a44-a0d7-accc9daa7280",
         "text": "Documented the worker boundary as proposed ADR-0016 because it is an architectural integration change; it is not recorded as an accepted decision."
+      },
+      {
+        "id": "ad86d08f-10e3-470f-a20f-5d7a14fc0c43",
+        "text": "New evidence shows the original TUI pane can remain stuck after close-research while a second client attached with --continue observes the same session progressing; therefore backend event-loop blocking is not a sufficient explanation and TUI event delivery must be verified separately."
       }
     ],
     "blockers": [],
@@ -71,7 +75,7 @@
       },
       {
         "id": "e09658e5-b398-4594-b38a-05c583dcda27",
-        "text": "Implemented worker-thread execution for every server-plugin work_context_* descriptor; metadata callbacks are replayed on the plugin thread and worker failures do not fall back to blocking inline execution."
+        "text": "Implemented worker-thread execution for every server-plugin work_context_* descriptor; complete structured results remain only in output, returned metadata is compact, and no duplicate context.metadata callback is emitted."
       },
       {
         "id": "c6e3393e-1e9e-411f-99ee-9797c35e7653",
@@ -88,6 +92,34 @@
       {
         "id": "cad7de95-07b9-40c8-8740-9adf3a05e0a1",
         "text": "git diff --check passes for the implementation patch."
+      },
+      {
+        "id": "fb00bf51-ac1c-4e07-ab2c-18ade8e5c51c",
+        "text": "User-observed reproduction: another project remained active, the original project pane stopped updating at close-research, and a second opencode --continue client showed the session continuing beyond that tool call."
+      },
+      {
+        "id": "8f32a053-018b-4d5a-a012-e846196c945d",
+        "text": "Focused Node coverage passes: 46 tests across worker execution, plugin integration, and delivery doctor."
+      },
+      {
+        "id": "e9f4e36e-0088-4955-b0cb-052b373eb244",
+        "text": "Focused Bun 1.4.0 coverage passes: 46 tests across the same files."
+      },
+      {
+        "id": "e05a0cc3-0d89-4c18-badb-fd0d383510d3",
+        "text": "Regression coverage proves the responsiveness assertion fails for inline synchronous execution, while add-stage and complete-current allow host timer progress through the worker boundary."
+      },
+      {
+        "id": "4c5a470f-8670-4c26-b398-c4e6ae49e30b",
+        "text": "Same-project concurrent mutations and reads serialize without LOCKED errors; queued abort and plugin disposal prevent deferred mutations from starting."
+      },
+      {
+        "id": "87f01c4e-dc32-4006-85e7-9866975c2aca",
+        "text": "Tool result metadata is bounded to success state and stable error code; the OpenCode 1.19.5 ToolResult contract does not require full result duplication in metadata."
+      },
+      {
+        "id": "bd8c1cf0-1189-47b1-8a71-c896322d9f42",
+        "text": "Independent deep review reports no remaining blocking correctness findings after transaction-safe disposal and cancellation fixes."
       }
     ]
   }
