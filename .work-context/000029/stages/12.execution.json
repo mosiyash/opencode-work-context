@@ -2,9 +2,9 @@
   "schema": 2,
   "workspace": "000029",
   "stage": "12",
-  "revision": 14,
+  "revision": 16,
   "created_at": "2026-12-10T04:19:48.087Z",
-  "updated_at": "2026-12-10T05:23:02.552Z",
+  "updated_at": "2026-12-10T05:24:33.796Z",
   "updated_by": "OpenCode",
   "items": {
     "scope": [
@@ -160,6 +160,14 @@
       {
         "id": "b216c086-b235-4fe0-9d5c-cdaa8e9febbb",
         "text": "During the interactive work_context_update_stage_execution call, the user typed concurrently into the active TUI input field; keystrokes and cursor updates remained responsive while the tool was in flight."
+      },
+      {
+        "id": "a29227bb-97a6-4ec8-85e4-6f1332dd24f9",
+        "text": "Under the intentionally heavy concurrent batch, the user observed mild OpenCode sluggishness while input remained usable. This demonstrates residual queueing, serialization, and large-result rendering latency rather than the prior hard input freeze."
+      },
+      {
+        "id": "6edce89d-5048-4b2e-9c47-17a9abbbfa0a",
+        "text": "During work_context_acknowledge_commit, the user observed delayed character rendering: keystrokes were retained and later displayed, with no permanent freeze or reconnect required. This is residual interactive latency around Git-backed validation, not a fully eliminated responsiveness cost."
       }
     ]
   }
